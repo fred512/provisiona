@@ -77,16 +77,42 @@
               </div>
             </header>
 
-            <section class="month-tiles reveal reveal--2">
-              <article class="tile-hero">
-                <span class="mono">TOTAL A PAGAR</span>
-                <strong>{{ money(dashTotal) }}</strong>
-                <small>{{ dashBills.length }} compromisso{{ dashBills.length === 1 ? '' : 's' }} · {{ dashMonthShort }}</small>
-                <div class="tile-bar"><span :style="{ width: (dashTotal ? Math.round(dashConfirmed / dashTotal * 100) : 0) + '%' }"></span></div>
-                <div class="tile-bar-legend"><span>Confirmado {{ money(dashConfirmed) }}</span><span>A confirmar {{ money(dashPending) }}</span></div>
-              </article>
-              <article><span class="mono">CONFIRMADO</span><strong>{{ money(dashConfirmed) }}</strong><small>{{ dashConfirmedList.length }} com boleto localizado</small></article>
-              <article><span class="mono">A CONFIRMAR</span><strong>{{ money(dashPending) }}</strong><small>{{ dashPendingList.length }} aguardando documento</small></article>
+            <section v-if="nextDuePhrase" class="runway reveal reveal--2">
+              <div class="runway__lead">
+                <span class="eyebrow mono">PRÓXIMO VENCIMENTO</span>
+                <p class="runway__headline">
+                  <strong :class="`tone--${nextDuePhrase.tone}`">{{ nextDuePhrase.big }}</strong>
+                  <span v-if="nextDuePhrase.unit">{{ nextDuePhrase.unit }}</span>
+                </p>
+                <p class="runway__sub"><strong>{{ nextDue.title }}</strong> · {{ money(nextDue.amount) }}</p>
+              </div>
+              <div class="runway__track" role="img" :aria-label="`Vencimentos de ${dashMonthLabel}`">
+                <div class="runway__rail barcode" aria-hidden="true"></div>
+                <span v-if="todayMarkerLeft !== null" class="runway__today" :style="{ left: todayMarkerLeft + '%' }" aria-hidden="true"><i></i><b class="mono">HOJE</b></span>
+                <button
+                  v-for="b in runwayItems" :key="b.id"
+                  type="button" class="runway__mark" :class="`mark--${b.urgency}`"
+                  :style="{ left: b.left + '%', '--h': markHeight(b.amount) }"
+                  :aria-label="`${b.title}, dia ${b.dayNum}, ${money(b.amount)}`"
+                  @click="openEditor(b)"
+                ><q-tooltip>{{ b.title }} · dia {{ b.dayNum }} · {{ money(b.amount) }}</q-tooltip></button>
+                <span class="runway__end runway__end--l mono" aria-hidden="true">01</span>
+                <span class="runway__end runway__end--r mono" aria-hidden="true">{{ dashDaysInMonth }}</span>
+              </div>
+            </section>
+            <section v-else class="runway runway--empty reveal reveal--2">
+              <div class="runway__lead">
+                <span class="eyebrow mono">{{ dashMonthShort }}</span>
+                <p class="runway__headline"><strong class="tone--far">tudo</strong> <span>em dia</span></p>
+                <p class="runway__sub">Nenhum vencimento pendente neste mês.</p>
+              </div>
+              <div class="runway__track"><div class="runway__rail barcode" aria-hidden="true"></div></div>
+            </section>
+
+            <section class="month-stats reveal reveal--2">
+              <article><span class="mono">TOTAL A PAGAR</span><strong>{{ money(dashTotal) }}</strong><small>{{ dashBills.length }} compromisso{{ dashBills.length === 1 ? '' : 's' }}</small></article>
+              <article><span class="mono">CONFIRMADO</span><strong>{{ money(dashConfirmed) }}</strong><small>{{ dashConfirmedList.length }} com boleto</small></article>
+              <article><span class="mono">A CONFIRMAR</span><strong>{{ money(dashPending) }}</strong><small>{{ dashPendingList.length }} aguardando</small></article>
               <article><span class="mono">PAGO</span><strong>{{ money(dashPaid) }}</strong><small>{{ Math.round(dashTotal ? dashPaid / dashTotal * 100 : 0) }}% executado</small></article>
             </section>
 
@@ -178,9 +204,9 @@
       <q-card class="editor-card">
         <q-card-section class="editor-head"><div><span class="mono">{{ draft.id ? 'EDITAR COMPROMISSO' : 'NOVO COMPROMISSO' }}</span><h2>{{ draft.id ? draft.title : 'Cadastrar despesa' }}</h2></div><q-btn round flat icon="close" v-close-popup /></q-card-section>
         <q-card-section class="editor-body q-gutter-y-md">
-          <div class="form-section"><span class="mono">01 · COBRANÇA</span><div class="form-grid"><q-input v-model="draft.title" outlined label="Nome da despesa" class="span-2" lazy-rules :rules="[v => (!!v && v.trim().length >= 2 && v.trim().length <= 120) || 'Entre 2 e 120 caracteres']" /><q-input v-model="amountText" outlined type="text" inputmode="decimal" prefix="R$" label="Valor para pagamento" hint="Deixe em branco se ainda não sabe" lazy-rules :rules="[v => { const n = parseCurrencyInput(v); return v === '' || (n !== null && n >= 0) || 'Valor não pode ser negativo' }]" @blur="onAmountBlur" /><q-input v-model="nominalAmountText" outlined type="text" inputmode="decimal" prefix="R$" label="Valor nominal" @blur="onNominalAmountBlur" /><q-input v-model="draft.dueDate" outlined type="date" label="Vencimento" stack-label lazy-rules :rules="[v => !!v || 'Informe o vencimento']" /><q-input v-model="draft.discountUntil" outlined type="date" label="Desconto até" stack-label /><q-input v-model="draft.payerName" outlined label="Pagador no boleto" /><q-select v-model="draft.category" outlined label="Categoria" :options="categories" /></div></div>
-          <div class="form-section"><span class="mono">02 · ONDE LOCALIZAR</span><div class="form-grid"><q-select v-model="draft.sourceChannel" outlined label="Fonte" :options="sourceOptions" /><q-input v-model="draft.sender" outlined label="Remetente esperado" /><q-input v-model="draft.locatorHint" outlined label="Assunto, contato ou regra de busca" class="span-2" /></div></div>
-          <div class="form-section"><span class="mono">03 · EXECUÇÃO</span><div class="form-grid"><q-select v-model="draft.paymentMethod" outlined label="Forma de pagamento" :options="paymentOptions" /><q-select v-model="draft.bankAccount" outlined label="Conta pagadora" :options="['Nubank', 'CAIXA']" /><q-select v-model="draft.status" outlined label="Situação" :options="statusOptions" emit-value map-options /><q-input v-model="draft.documentExpectedAt" outlined type="date" label="Documento esperado" stack-label /><q-input v-model="draft.barcode" outlined autogrow label="Linha digitável" class="span-2"><template #append><q-btn v-if="draft.barcode" flat round icon="content_copy" @click="copy(draft.barcode)" /></template></q-input></div></div>
+          <div class="form-section"><span class="mono">COBRANÇA</span><div class="form-grid"><q-input v-model="draft.title" outlined label="Nome da despesa" class="span-2" lazy-rules :rules="[v => (!!v && v.trim().length >= 2 && v.trim().length <= 120) || 'Entre 2 e 120 caracteres']" /><q-input v-model="amountText" outlined type="text" inputmode="decimal" prefix="R$" label="Valor para pagamento" hint="Deixe em branco se ainda não sabe" lazy-rules :rules="[v => { const n = parseCurrencyInput(v); return v === '' || (n !== null && n >= 0) || 'Valor não pode ser negativo' }]" @blur="onAmountBlur" /><q-input v-model="nominalAmountText" outlined type="text" inputmode="decimal" prefix="R$" label="Valor nominal" @blur="onNominalAmountBlur" /><q-input v-model="draft.dueDate" outlined type="date" label="Vencimento" stack-label lazy-rules :rules="[v => !!v || 'Informe o vencimento']" /><q-input v-model="draft.discountUntil" outlined type="date" label="Desconto até" stack-label /><q-input v-model="draft.payerName" outlined label="Pagador no boleto" /><q-select v-model="draft.category" outlined label="Categoria" :options="categories" /></div></div>
+          <div class="form-section"><span class="mono">ONDE LOCALIZAR</span><div class="form-grid"><q-select v-model="draft.sourceChannel" outlined label="Fonte" :options="sourceOptions" /><q-input v-model="draft.sender" outlined label="Remetente esperado" /><q-input v-model="draft.locatorHint" outlined label="Assunto, contato ou regra de busca" class="span-2" /></div></div>
+          <div class="form-section"><span class="mono">EXECUÇÃO</span><div class="form-grid"><q-select v-model="draft.paymentMethod" outlined label="Forma de pagamento" :options="paymentOptions" /><q-select v-model="draft.bankAccount" outlined label="Conta pagadora" :options="['Nubank', 'CAIXA']" /><q-select v-model="draft.status" outlined label="Situação" :options="statusOptions" emit-value map-options /><q-input v-model="draft.documentExpectedAt" outlined type="date" label="Documento esperado" stack-label /><q-input v-model="draft.barcode" outlined autogrow label="Linha digitável" class="span-2"><template #append><q-btn v-if="draft.barcode" flat round icon="content_copy" @click="copy(draft.barcode)" /></template></q-input></div></div>
         </q-card-section>
         <q-card-actions class="editor-actions"><q-btn v-if="draft.id" flat color="negative" icon="delete_outline" label="Excluir" @click="confirmRemove" /><q-btn flat label="Cancelar" v-close-popup /><q-space /><q-btn unelevated color="dark" label="Salvar compromisso" icon-right="arrow_forward" @click="saveDraft" /></q-card-actions>
       </q-card>
@@ -190,7 +216,7 @@
       <q-card class="editor-card">
         <q-card-section class="editor-head"><div><span class="mono">{{ tplDraft.id ? 'EDITAR MODELO' : 'NOVO MODELO' }}</span><h2>{{ tplDraft.id ? tplDraft.title : 'Cadastrar recorrência' }}</h2></div><q-btn round flat icon="close" v-close-popup /></q-card-section>
         <q-card-section class="editor-body q-gutter-y-md">
-          <div class="form-section"><span class="mono">01 · RECORRÊNCIA</span><div class="form-grid">
+          <div class="form-section"><span class="mono">RECORRÊNCIA</span><div class="form-grid">
             <q-input v-model="tplDraft.title" outlined label="Nome da despesa" class="span-2" lazy-rules :rules="[v => (!!v && v.trim().length >= 2 && v.trim().length <= 120) || 'Entre 2 e 120 caracteres']" />
             <q-select v-model="tplDraft.frequency" outlined label="Frequência" :options="frequencyOptions" emit-value map-options />
             <q-input v-model.number="tplDraft.dueDay" outlined type="number" min="1" max="31" label="Dia do vencimento" />
@@ -198,12 +224,12 @@
             <q-input v-model="tplAmountText" outlined type="text" inputmode="decimal" prefix="R$" label="Valor habitual (opcional)" hint="Deixe em branco se o valor varia" @blur="onTplAmountBlur" />
             <q-select v-model="tplDraft.category" outlined label="Categoria" :options="categories" />
           </div></div>
-          <div class="form-section"><span class="mono">02 · ONDE LOCALIZAR</span><div class="form-grid">
+          <div class="form-section"><span class="mono">ONDE LOCALIZAR</span><div class="form-grid">
             <q-select v-model="tplDraft.sourceChannel" outlined label="Fonte" :options="sourceOptions" />
             <q-input v-model="tplDraft.sender" outlined label="Remetente esperado" />
             <q-input v-model="tplDraft.locatorHint" outlined label="Assunto, contato ou regra de busca" class="span-2" />
           </div></div>
-          <div class="form-section"><span class="mono">03 · EXECUÇÃO</span><div class="form-grid">
+          <div class="form-section"><span class="mono">EXECUÇÃO</span><div class="form-grid">
             <q-select v-model="tplDraft.paymentMethod" outlined label="Forma de pagamento" :options="paymentOptions" />
             <q-select v-model="tplDraft.bankAccount" outlined label="Conta pagadora" :options="['Nubank', 'CAIXA']" />
             <q-toggle v-model="tplDraft.active" label="Modelo ativo (gera despesas)" class="span-2" />
@@ -332,6 +358,39 @@ const dashMonthLabel = computed(() => { const d = new Date(`${dashMonth.value}-0
 const dashMonthShort = computed(() => { const d = new Date(`${dashMonth.value}-01T12:00:00Z`); return new Intl.DateTimeFormat('pt-BR', { month: 'short', year: '2-digit', timeZone: 'UTC' }).format(d).replace('.', '').toUpperCase() })
 function shiftDashMonth(delta) { const [y, m] = dashMonth.value.split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 + delta, 1)); dashMonth.value = d.toISOString().slice(0, 7) }
 const todayLabel = computed(() => new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short', timeZone: 'UTC' }).format(new Date(`${new Date().toISOString().slice(0, 10)}T12:00:00Z`)).replace('.', '').toUpperCase())
+
+// Runway: the month as a timeline. Color and headline encode WHEN, not how much.
+const todayIso = new Date().toISOString().slice(0, 10)
+const daysUntil = (iso) => Math.round((Date.parse(`${iso}T00:00:00Z`) - Date.parse(`${todayIso}T00:00:00Z`)) / 86400000)
+const railPos = (day, days) => 4 + ((day - 1) / Math.max(days - 1, 1)) * 92
+const dashDaysInMonth = computed(() => { const [y, m] = dashMonth.value.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).getUTCDate() })
+const dashIsCurrentMonth = computed(() => dashMonth.value === todayIso.slice(0, 7))
+const todayMarkerLeft = computed(() => dashIsCurrentMonth.value ? railPos(Number(todayIso.slice(8, 10)), dashDaysInMonth.value) : null)
+const runwayItems = computed(() => dashBills.value
+  .filter((b) => b.dueDate)
+  .map((b) => {
+    const dayNum = Number(b.dueDate.slice(8, 10))
+    const dueIn = daysUntil(b.dueDate)
+    const urgency = b.status === 'paid' ? 'paid' : dueIn < 0 ? 'overdue' : dueIn <= 3 ? 'soon' : 'far'
+    return { ...b, dayNum, dueIn, urgency, left: railPos(dayNum, dashDaysInMonth.value) }
+  })
+  .sort((a, b) => a.dayNum - b.dayNum))
+const runwayMaxAmount = computed(() => Math.max(...runwayItems.value.map((b) => Number(b.amount || 0)), 1))
+const markHeight = (amount) => `${28 + Math.round((Number(amount || 0) / runwayMaxAmount.value) * 46)}%`
+const nextDue = computed(() => {
+  const unpaid = runwayItems.value.filter((b) => b.status !== 'paid')
+  const ahead = unpaid.filter((b) => b.dueIn >= 0).sort((a, b) => a.dueIn - b.dueIn)
+  if (ahead.length) return ahead[0]
+  return unpaid.filter((b) => b.dueIn < 0).sort((a, b) => b.dueIn - a.dueIn)[0] || null
+})
+const nextDuePhrase = computed(() => {
+  const n = nextDue.value
+  if (!n) return null
+  const abs = Math.abs(n.dueIn)
+  if (n.dueIn < 0) return { big: String(abs), unit: abs === 1 ? 'dia atrás' : 'dias atrás', tone: 'overdue' }
+  if (n.dueIn === 0) return { big: 'hoje', unit: '', tone: 'soon' }
+  return { big: String(n.dueIn), unit: n.dueIn === 1 ? 'dia' : 'dias', tone: n.dueIn <= 3 ? 'soon' : 'far' }
+})
 
 const reportMonth = ref(new Date().toISOString().slice(0, 7))
 const monthOptions = computed(() => {
@@ -590,14 +649,42 @@ onMounted(() => {
 .login-card .google-btn { min-height: 48px; border-radius: 12px; }
 .month-nav { display: flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 6px; }.month-nav .mono { font-size: 11px; min-width: 58px; text-align: center; }
 .dash-title { text-transform: capitalize; font-size: clamp(30px, 4vw, 48px) !important; }
-.month-tiles { display: grid; grid-template-columns: 1.6fr 1fr 1fr 1fr; gap: 14px; }
-.month-tiles article { background: var(--surface, rgba(255,255,255,.66)); border: 1px solid var(--line); border-radius: 16px; padding: 18px 20px; }
-.month-tiles .mono { font-size: 9px; color: var(--muted); }
-.month-tiles strong { display: block; font-size: clamp(20px, 2.4vw, 28px); letter-spacing: -.03em; margin: 8px 0 3px; }
-.month-tiles small { color: var(--muted); font-size: 10px; }
-.tile-hero { background: var(--ink) !important; color: #fff; }.tile-hero .mono, .tile-hero small { color: #aeb8b3 !important; }.tile-hero strong { font-size: clamp(30px, 4vw, 46px) !important; }
-.tile-bar { height: 5px; background: rgba(255,255,255,.14); border-radius: 3px; margin: 16px 0 8px; overflow: hidden; }.tile-bar span { display: block; height: 100%; background: var(--acid); }
-.tile-bar-legend { display: flex; justify-content: space-between; font-size: 9px; color: #aeb8b3; }
+/* Runway — the month as a boleto barcode; marks are due dates, colored by time left. */
+.runway { background: var(--surface, rgba(255,255,255,.66)); border: 1px solid var(--line); border-radius: 18px; padding: 22px 24px 26px; display: grid; gap: 18px; }
+.runway__lead { display: grid; gap: 4px; }
+.runway__headline { display: flex; align-items: baseline; gap: 10px; margin: 6px 0 0; line-height: 1; }
+.runway__headline strong { font-size: clamp(44px, 8vw, 76px); line-height: .85; letter-spacing: -.055em; }
+.runway__headline span { font-size: 15px; font-weight: 600; color: var(--muted); }
+.runway__sub { margin: 0; font-size: 13px; color: var(--muted); }
+.runway__sub strong { color: var(--text); font-weight: 700; }
+.tone--far { color: var(--far); }
+.tone--soon { color: var(--soon); }
+.tone--overdue { color: var(--overdue); }
+.runway__track { position: relative; height: 104px; }
+.runway__rail { position: absolute; left: 0; right: 0; bottom: 28px; height: 9px; opacity: .13; border-radius: 2px; }
+.runway__mark { position: absolute; bottom: 28px; transform: translateX(-50%); width: 5px; height: var(--h, 45%); min-height: 16px; padding: 0; border: 0; border-radius: 3px 3px 0 0; background: var(--far); cursor: pointer; transition: transform .15s ease, filter .15s ease; }
+.runway__mark:hover { filter: brightness(1.08); transform: translateX(-50%) scaleY(1.05); }
+.runway__mark:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.runway__mark::after { content: ''; position: absolute; inset: -12px -7px; }
+.mark--far { background: var(--far); }
+.mark--soon { background: var(--soon); }
+.mark--overdue { background: var(--overdue); }
+.mark--paid { background: var(--settled); opacity: .5; }
+.runway__today { position: absolute; bottom: 6px; transform: translateX(-50%); display: grid; justify-items: center; gap: 3px; pointer-events: none; }
+.runway__today i { display: block; width: 1px; height: 84px; background: var(--text); opacity: .38; }
+.runway__today b { font-size: 8px; letter-spacing: .12em; color: var(--muted); }
+.runway__end { position: absolute; bottom: 8px; font-size: 9px; color: var(--muted); }
+.runway__end--l { left: 0; }
+.runway__end--r { right: 0; }
+.runway--empty .runway__track { height: 44px; }
+.runway--empty .runway__rail { bottom: 16px; }
+
+.month-stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-top: 14px; }
+.month-stats article { background: var(--surface, rgba(255,255,255,.66)); border: 1px solid var(--line); border-radius: 14px; padding: 15px 17px; }
+.month-stats .mono { font-size: 9px; color: var(--muted); }
+.month-stats strong { display: block; font-size: clamp(18px, 2.2vw, 24px); letter-spacing: -.03em; margin: 7px 0 2px; }
+.month-stats small { color: var(--muted); font-size: 10px; }
+@media (min-width: 1024px) { .month-stats { grid-template-columns: repeat(4, 1fr); } }
 .forecast-note { display: block; font-size: 9px; color: var(--muted); font-style: italic; }
 .bills-tab-toggle { margin-bottom: 18px; }
 .templates-hint { color: var(--muted); font-size: 12px; max-width: 520px; margin-bottom: 18px; }
