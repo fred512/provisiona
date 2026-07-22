@@ -8,3 +8,4 @@ Task 2: complete (seed 6 cat / 5 regras / 2 contas / 3 origens em produção)
 Task 3: complete (scaffold ingest: parsers.ts, boleto.ts, gmail.ts, index.ts esqueleto)
 Task 4: complete (categorize.ts, pass 1, commit 6b221b7)
 Task 5: complete (match.ts hash+matchOrigem, pass 2, commit 27ed7ac)
+Task 6: código completo (ingestMessage boleto+fatura, upsert por linha, replace-by-período, dedup hash). Deploy pendente (usuário). Não testável local (sem Deno).
