@@ -22,7 +22,15 @@ const lista = computed(() => {
     return true
   })
 })
-const totalBusca = computed(() => lista.value.filter((l) => l.natureza === 'despesa').reduce((s, l) => s + l.valor, 0))
+const resumo = computed(() => {
+  const r = { despesa: 0, receita: 0, mov: 0 }
+  for (const l of lista.value) {
+    if (l.natureza === 'despesa') r.despesa += l.valor
+    else if (l.natureza === 'receita') r.receita += l.valor
+    else r.mov += l.valor // apenas_movimentacao + apenas_pagamento
+  }
+  return r
+})
 
 async function mudar(l, e) { await reclassificar(l.id, e.target.value || null) }
 </script>
@@ -34,13 +42,19 @@ async function mudar(l, e) { await reclassificar(l.id, e.target.value || null) }
       <div style="margin-bottom:8px">
         <input v-model="busca" style="width:100%" placeholder="🔍 filtrar por beneficiário / lojista">
       </div>
-      <div class="filters" style="padding-bottom:0">
+      <div class="filters" style="padding-bottom:6px">
         <button v-for="p in periodos" :key="p" class="chip" :class="{ on: p === mes }" @click="mes = p">{{ p }}</button>
+      </div>
+      <div class="lz-resumo">
+        <span><i>Despesa</i><b class="neg">{{ money(resumo.despesa) }}</b></span>
+        <span><i>Receita</i><b class="pos">{{ money(resumo.receita) }}</b></span>
+        <span><i>Movim.</i><b class="mut">{{ money(resumo.mov) }}</b></span>
+        <span style="margin-left:auto"><i>Itens</i><b>{{ lista.length }}</b></span>
       </div>
     </div>
 
     <div v-if="busca" class="subline" style="color:var(--acid);margin:10px 0 2px">
-      Gasto com “{{ busca }}”: <b>{{ money(totalBusca) }}</b> · {{ lista.length }} lançamento(s)
+      Gasto com “{{ busca }}”: <b>{{ money(resumo.despesa) }}</b> · {{ lista.length }} lançamento(s)
     </div>
 
     <div v-for="l in lista" :key="l.id" class="lz">
