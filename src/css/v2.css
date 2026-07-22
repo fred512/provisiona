@@ -9,8 +9,8 @@
   color-scheme: dark;
 }
 :root[data-theme="light"] {
-  --ink: #f2f5ee; --panel: #ffffff; --panel-2: #edf1e8; --stroke: #dce3d5;
-  --text: #16231d; --muted: #5c6b61; --faint: #9aa79d;
+  --ink: #e4e7e2; --panel: #f2f4ef; --panel-2: #d6dbd1; --stroke: #c6cdc0;
+  --text: #16231d; --muted: #57645b; --faint: #8b988e;
   --peach: #c9781f; --danger: #cf4e34; --good: #2f9e6b;
   color-scheme: light;
 }
