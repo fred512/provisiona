@@ -12,3 +12,5 @@ Task 6: código completo (ingestMessage boleto+fatura, upsert por linha, replace
 Task 7: complete (4 composables v2, lint ok)
 GATE backend: Nubank OK (178 itens, replace-by-period ok). EDP ausente (sem email no Gmail). Amazon bug (parser 0 no PDF real) — debug branch add, aguarda dump.
 Fix Amazon: unpdf entrega fatura em 1 linha; parser agora quebra por data + corta totais (test 2/2). Redeploy+re-sync pendente.
+GATE backend FECHADO: Amazon(jun9/jul10/ago8)+Nubank(178) verificados; catch-all Compras add+backfill. Backend v2 ok ponta-a-ponta.
+Task 6: complete (verificado em produção).
