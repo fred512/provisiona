@@ -179,7 +179,12 @@ Deno.serve(async (req) => {
     for (const pdf of acc.pdfs.slice(0, 1)) {
       const att = await gmail(`messages/${payload.debug_message_id}/attachments/${pdf.attachmentId}`, token)
       const text = att.data ? await pdfText(b64urlToBytes(att.data)) : ''
-      out.dump.push({ name: pdf.name, len: text.length, parsedBradesco: parseBradescoFatura(text, 2026).length, snippet: text.slice(0, 2500) })
+      out.dump.push({ name: pdf.name, len: text.length, parsedBradesco: parseBradescoFatura(text, 2026).length, snippet: text.slice(0, 2800) })
+    }
+    for (const c of acc.csvs.slice(0, 1)) {
+      const att = await gmail(`messages/${payload.debug_message_id}/attachments/${c.attachmentId}`, token)
+      const text = att.data ? bytesToText(b64urlToBytes(att.data)) : ''
+      out.csvDump = { name: c.name, len: text.length, snippet: text.slice(0, 2800) }
     }
     return json(out)
   }
