@@ -165,6 +165,25 @@ Deno.serve(async (req) => {
   const json = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
 
+  // Diagnóstico: { debug_message_id, user_id } → dumpa o texto extraído do(s)
+  // anexo(s) e o nº de transações que o parser Bradesco acha.
+  let payload: any = {}
+  try { payload = await req.json() } catch { /* sem corpo */ }
+  if (payload?.debug_message_id) {
+    const { data: integ } = await admin.from('user_integrations').select('google_refresh_token').eq('user_id', payload.user_id).maybeSingle()
+    const token = await googleAccessToken(integ.google_refresh_token, clientId, clientSecret)
+    const msg = await gmail(`messages/${payload.debug_message_id}?format=full`, token)
+    const acc: Parts = { bodies: [], pdfs: [], csvs: [] }
+    walkParts(msg.payload, acc)
+    const out: any = { pdfs: acc.pdfs.map((p) => p.name), csvs: acc.csvs.map((c) => c.name), dump: [] }
+    for (const pdf of acc.pdfs.slice(0, 1)) {
+      const att = await gmail(`messages/${payload.debug_message_id}/attachments/${pdf.attachmentId}`, token)
+      const text = att.data ? await pdfText(b64urlToBytes(att.data)) : ''
+      out.dump.push({ name: pdf.name, len: text.length, parsedBradesco: parseBradescoFatura(text, 2026).length, snippet: text.slice(0, 2500) })
+    }
+    return json(out)
+  }
+
   try {
     if (targetUserId) return json(await syncUser(admin, targetUserId, clientId, clientSecret))
     const { data: rows } = await admin.from('user_integrations').select('user_id')
