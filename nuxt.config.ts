@@ -8,6 +8,7 @@ export default defineNuxtConfig({
     'quasar/dist/quasar.css',
     '@quasar/extras/material-icons/material-icons.css',
     '~/css/app.scss',
+    '~/css/v2.css',
   ],
   runtimeConfig: {
     public: {
