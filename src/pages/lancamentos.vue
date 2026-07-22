@@ -12,7 +12,17 @@ const natLabel = (n) => ({ despesa: 'despesa', receita: 'receita', apenas_pagame
 
 const periodos = computed(() => ['todos', ...[...new Set(lancamentos.value.map((l) => l.periodo))].sort().reverse()])
 const mes = ref('todos')
-const lista = computed(() => mes.value === 'todos' ? lancamentos.value : lancamentos.value.filter((l) => l.periodo === mes.value))
+const busca = ref('')
+
+const lista = computed(() => {
+  const q = busca.value.trim().toLowerCase()
+  return lancamentos.value.filter((l) => {
+    if (mes.value !== 'todos' && l.periodo !== mes.value) return false
+    if (q && !(l.descricao || '').toLowerCase().includes(q)) return false
+    return true
+  })
+})
+const totalBusca = computed(() => lista.value.filter((l) => l.natureza === 'despesa').reduce((s, l) => s + l.valor, 0))
 
 async function mudar(l, e) { await reclassificar(l.id, e.target.value || null) }
 </script>
@@ -21,9 +31,16 @@ async function mudar(l, e) { await reclassificar(l.id, e.target.value || null) }
   <section>
     <div class="sticky-head">
       <div class="head" style="padding-bottom:8px"><div class="eyebrow">Tudo que entrou</div><h2>Lançamentos</h2></div>
+      <div style="margin-bottom:8px">
+        <input v-model="busca" style="width:100%" placeholder="🔍 filtrar por beneficiário / lojista">
+      </div>
       <div class="filters" style="padding-bottom:0">
         <button v-for="p in periodos" :key="p" class="chip" :class="{ on: p === mes }" @click="mes = p">{{ p }}</button>
       </div>
+    </div>
+
+    <div v-if="busca" class="subline" style="color:var(--acid);margin:10px 0 2px">
+      Gasto com “{{ busca }}”: <b>{{ money(totalBusca) }}</b> · {{ lista.length }} lançamento(s)
     </div>
 
     <div v-for="l in lista" :key="l.id" class="lz">
@@ -39,6 +56,6 @@ async function mudar(l, e) { await reclassificar(l.id, e.target.value || null) }
       </div>
       <span class="v">{{ money(l.valor) }}</span>
     </div>
-    <p v-if="!lista.length" class="empty">Nada aqui ainda. Encaminhe um documento pro Gmail e busque na aba Pagar.</p>
+    <p v-if="!lista.length" class="empty">Nada aqui. Ajuste o filtro ou encaminhe um documento pro Gmail.</p>
   </section>
 </template>

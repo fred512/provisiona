@@ -1,5 +1,5 @@
 <script setup>
-import { computed, reactive, ref, watchEffect } from 'vue'
+import { computed, reactive, watchEffect } from 'vue'
 import { useLancamentos } from '../composables/useLancamentos'
 import { useCategorias } from '../composables/useCategorias'
 
@@ -14,7 +14,6 @@ const periodos = computed(() => [...new Set(lancamentos.value.map((l) => l.perio
 const ano = new Date().getUTCFullYear().toString()
 
 const filtro = reactive({ modo: 'mes', mes: '', de: '', ate: '' })
-const busca = ref('')
 watchEffect(() => { if (!filtro.mes && periodos.value.length) filtro.mes = periodos.value[0] })
 
 const doPeriodo = computed(() => {
@@ -26,17 +25,10 @@ const doPeriodo = computed(() => {
   return lancamentos.value.filter((l) => l.periodo === filtro.mes)
 })
 
-// Filtro por beneficiário/lojista — casa a busca na descrição (F1). Na F2 vira
-// campo `beneficiario` dedicado (do extrato) e o filtro fica exato.
-const alvo = computed(() => {
-  const q = busca.value.trim().toLowerCase()
-  return q ? doPeriodo.value.filter((l) => (l.descricao || '').toLowerCase().includes(q)) : doPeriodo.value
-})
-
 const soma = (list) => list.reduce((s, l) => s + l.valor, 0)
-const despesas = computed(() => alvo.value.filter((l) => l.natureza === 'despesa'))
+const despesas = computed(() => doPeriodo.value.filter((l) => l.natureza === 'despesa'))
 const despesa = computed(() => soma(despesas.value))
-const receita = computed(() => soma(alvo.value.filter((l) => l.natureza === 'receita')))
+const receita = computed(() => soma(doPeriodo.value.filter((l) => l.natureza === 'receita')))
 const saldo = computed(() => receita.value - despesa.value)
 
 const porCategoria = computed(() => {
@@ -65,16 +57,8 @@ const topMax = computed(() => Math.max(...top5.value.map((l) => l.valor), 1))
     <div v-if="filtro.modo === 'mes'" class="filters">
       <button v-for="p in periodos" :key="p" class="chip" :class="{ on: p === filtro.mes }" @click="filtro.mes = p">{{ mesLabel(p) }}</button>
     </div>
-    <div v-else-if="filtro.modo === 'periodo'" style="display:flex;gap:8px;margin:2px 0 10px">
+    <div v-else-if="filtro.modo === 'periodo'" style="display:flex;gap:8px;margin:2px 0 12px">
       <input v-model="filtro.de" type="date" style="flex:1"><input v-model="filtro.ate" type="date" style="flex:1">
-    </div>
-
-    <div style="display:flex;gap:8px;align-items:center;margin-bottom:14px">
-      <input v-model="busca" placeholder="🔍 filtrar por beneficiário / lojista" style="flex:1">
-      <button v-if="busca" class="btn" @click="busca = ''">limpar</button>
-    </div>
-    <div v-if="busca" class="subline" style="margin:-8px 0 12px;color:var(--acid)">
-      Gasto com “{{ busca }}”: <b>{{ money(despesa) }}</b> · {{ despesas.length }} lançamento(s)
     </div>
 
     <div class="split" style="grid-template-columns:1fr 1fr 1fr">
@@ -82,7 +66,7 @@ const topMax = computed(() => Math.max(...top5.value.map((l) => l.valor), 1))
       <div class="card"><div class="lab">Receita</div><div class="val pos" style="font-size:15px">{{ money(receita) }}</div></div>
       <div class="card"><div class="lab">Saldo</div><div class="val" :class="saldo >= 0 ? 'pos' : 'neg'" style="font-size:15px">{{ money(saldo) }}</div></div>
     </div>
-    <div class="subline" style="margin:-2px 0 18px">{{ alvo.length }} lançamentos no período</div>
+    <div class="subline" style="margin:-2px 0 18px">{{ doPeriodo.length }} lançamentos no período</div>
 
     <div class="eyebrow" style="margin-bottom:6px">Despesa por categoria</div>
     <div v-for="c in porCategoria" :key="c.id || 'sem'" class="catrow">
@@ -90,7 +74,7 @@ const topMax = computed(() => Math.max(...top5.value.map((l) => l.valor), 1))
       <span class="bar"><i :style="{ width: c.bar + '%', background: c.cor }"></i></span>
       <span class="cash">{{ money(c.total) }} · {{ c.pct }}%</span>
     </div>
-    <p v-if="!porCategoria.length" class="empty">Sem despesas no filtro.</p>
+    <p v-if="!porCategoria.length" class="empty">Sem despesas no período.</p>
 
     <template v-if="top5.length">
       <div class="eyebrow" style="margin:22px 0 8px">Top 5 maiores despesas</div>
