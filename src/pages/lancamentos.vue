@@ -19,9 +19,11 @@ async function mudar(l, e) { await reclassificar(l.id, e.target.value || null) }
 
 <template>
   <section>
-    <div class="head"><div class="eyebrow">Tudo que entrou</div><h2>Lançamentos</h2></div>
-    <div class="filters">
-      <button v-for="p in periodos" :key="p" class="chip" :class="{ on: p === mes }" @click="mes = p">{{ p }}</button>
+    <div class="sticky-head">
+      <div class="head" style="padding-bottom:8px"><div class="eyebrow">Tudo que entrou</div><h2>Lançamentos</h2></div>
+      <div class="filters" style="padding-bottom:0">
+        <button v-for="p in periodos" :key="p" class="chip" :class="{ on: p === mes }" @click="mes = p">{{ p }}</button>
+      </div>
     </div>
 
     <div v-for="l in lista" :key="l.id" class="lz">
