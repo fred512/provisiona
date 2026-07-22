@@ -38,18 +38,20 @@ async function mudar(l, e) { await reclassificar(l.id, e.target.value || null) }
 <template>
   <section>
     <div class="sticky-head">
-      <div class="head" style="padding-bottom:8px"><div class="eyebrow">Tudo que entrou</div><h2>Lançamentos</h2></div>
+      <div class="head" style="display:flex;justify-content:space-between;align-items:flex-end;gap:14px;flex-wrap:wrap;padding-bottom:10px">
+        <div><div class="eyebrow">Tudo que entrou</div><h2 style="margin-top:4px">Lançamentos</h2></div>
+        <div class="lz-resumo">
+          <span><i>Despesa</i><b class="neg">{{ money(resumo.despesa) }}</b></span>
+          <span><i>Receita</i><b class="pos">{{ money(resumo.receita) }}</b></span>
+          <span><i>Movim.</i><b class="mut">{{ money(resumo.mov) }}</b></span>
+          <span><i>Itens</i><b>{{ lista.length }}</b></span>
+        </div>
+      </div>
       <div style="margin-bottom:8px">
         <input v-model="busca" style="width:100%" placeholder="🔍 filtrar por beneficiário / lojista">
       </div>
       <div class="filters" style="padding-bottom:6px">
         <button v-for="p in periodos" :key="p" class="chip" :class="{ on: p === mes }" @click="mes = p">{{ p }}</button>
-      </div>
-      <div class="lz-resumo">
-        <span><i>Despesa</i><b class="neg">{{ money(resumo.despesa) }}</b></span>
-        <span><i>Receita</i><b class="pos">{{ money(resumo.receita) }}</b></span>
-        <span><i>Movim.</i><b class="mut">{{ money(resumo.mov) }}</b></span>
-        <span style="margin-left:auto"><i>Itens</i><b>{{ lista.length }}</b></span>
       </div>
     </div>
 
