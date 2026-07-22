@@ -40,6 +40,34 @@ export function parseNubankCsv(csv: string): RawTx[] {
   return out
 }
 
+// ---------- Nubank conta: extrato CSV "Data,Valor,Identificador,Descrição" ----------
+// Valor com PONTO e sinal (−=saída, +=entrada). Descrição traz o beneficiário
+// após " - ". Descrição é o último campo (pode ter vírgula → junta o resto).
+export type ExtratoTx = { txDate: string; valor: number; ident: string; descricao: string; beneficiario: string }
+
+export function beneficiarioFrom(desc: string): string {
+  const parts = (desc || '').split(' - ')
+  return parts.length > 1 ? parts[1].trim() : ''
+}
+
+export function parseNubankExtrato(csv: string): ExtratoTx[] {
+  const lines = csv.replace(/^﻿/, '').trim().split(/\r?\n/)
+  lines.shift() // cabeçalho Data,Valor,Identificador,Descrição
+  const out: ExtratoTx[] = []
+  for (const line of lines) {
+    if (!line.trim()) continue
+    const parts = line.split(',')
+    if (parts.length < 4) continue
+    const [dd, mm, yy] = (parts[0] || '').split('/')
+    const valor = Number(parts[1])
+    if (!Number.isFinite(valor) || valor === 0) continue
+    const ident = (parts[2] || '').trim()
+    const descricao = parts.slice(3).join(',').trim()
+    out.push({ txDate: `${yy}-${mm}-${dd}`, valor, ident, descricao, beneficiario: beneficiarioFrom(descricao) })
+  }
+  return out
+}
+
 // ---------- Bradesco (Amazon Card) "Lançamentos": texto do PDF ----------
 const MONEY = /-?\d{1,3}(?:\.\d{3})*,\d{2}/g
 const isDate = (l: string) => /^\d{2}\/\d{2}\b/.test(l)
