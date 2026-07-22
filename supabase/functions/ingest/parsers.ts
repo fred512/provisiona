@@ -1,0 +1,75 @@
+// Parsers itemizados de fatura (reaproveitados da v1). Sem categorização —
+// isso virou DB-driven em categorize.ts.
+
+export type RawTx = { txDate: string; description: string; amount: number }
+
+// "1.234,56" | "162,66" → 1234.56 | 162.66
+const brMoney = (s: string) => Number(String(s).trim().replace(/\./g, '').replace(',', '.'))
+
+// ---------- Nubank: CSV "date,title,amount" (amount BR entre aspas) ----------
+function splitCsvLine(line: string): string[] {
+  const out: string[] = []
+  let cur = ''
+  let q = false
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i]
+    if (q) {
+      if (c === '"') {
+        if (line[i + 1] === '"') { cur += '"'; i++ } else q = false
+      } else cur += c
+    } else if (c === '"') q = true
+    else if (c === ',') { out.push(cur); cur = '' }
+    else cur += c
+  }
+  out.push(cur)
+  return out
+}
+
+export function parseNubankCsv(csv: string): RawTx[] {
+  const lines = csv.replace(/^﻿/, '').trim().split(/\r?\n/)
+  const header = splitCsvLine(lines.shift() ?? '').map((h) => h.toLowerCase().trim())
+  const di = header.indexOf('date'), ti = header.indexOf('title'), ai = header.indexOf('amount')
+  const out: RawTx[] = []
+  for (const line of lines) {
+    if (!line.trim()) continue
+    const cols = splitCsvLine(line)
+    const amount = brMoney(cols[ai])
+    if (!Number.isFinite(amount) || amount <= 0) continue // ignora estorno/crédito
+    out.push({ txDate: cols[di].trim(), description: cols[ti].trim(), amount })
+  }
+  return out
+}
+
+// ---------- Bradesco (Amazon Card) "Lançamentos": texto do PDF ----------
+const MONEY = /-?\d{1,3}(?:\.\d{3})*,\d{2}/g
+const isDate = (l: string) => /^\d{2}\/\d{2}\b/.test(l)
+const isNoise = (l: string) => /^(situa|aplicativo|data\b|xxxx|moeda|origem|us\$|cota)/i.test(l)
+
+export function parseBradescoFatura(text: string, faturaYear: number): RawTx[] {
+  const records: string[] = []
+  let cur = ''
+  for (const raw of text.split(/\r?\n/)) {
+    const l = raw.trim()
+    if (!l) continue
+    if (/^total\b/i.test(l)) break
+    if (isDate(l)) { if (cur) records.push(cur); cur = l }
+    else if (cur && !isNoise(l)) cur += ' ' + l
+  }
+  if (cur) records.push(cur)
+
+  const out: RawTx[] = []
+  for (const rec of records) {
+    const m = rec.match(/^(\d{2})\/(\d{2})\s+(.*)$/)
+    if (!m) continue
+    const [, dd, mm, rest] = m
+    const monies = rest.match(MONEY)
+    if (!monies) continue
+    const valueStr = monies[monies.length - 1]
+    const amount = brMoney(valueStr)
+    if (amount <= 0) continue // pagamento/crédito
+    const desc = rest.slice(0, rest.lastIndexOf(valueStr)).replace(/\s+/g, ' ').trim()
+    if (/SALDO ANTERIOR|PAGAMENTO RECEBIDO/i.test(desc)) continue
+    out.push({ txDate: `${faturaYear}-${mm}-${dd}`, description: desc, amount })
+  }
+  return out
+}
