@@ -21,3 +21,4 @@ Task 8-13: telas + tema/avatar + sticky + filtro beneficiário em Lançamentos. 
 
 === F2 INICIADA ===
 Migration beneficiario aplicada. Extratos achados no Gmail: Caixa 19f8a6272dc79c9f (pdf), Nubank conta 19f875c04a7f3eb7 (csv). Debug estendido p/ dumpar CSV. Aguarda dumps reais p/ escrever parsers caixa_extrato + nubank_extrato.
+F2 extrato pipeline OK+verificado: Nubank conta 57tx (jun+jul), despesa/receita por sinal, beneficiario extraido, dedup por hash (0 dup no reenvio). Conciliação #3 (self-transfer) aplicada nos dados (SQL) + automatizada na função (titular do login). Receita real 611 (era 1861). Falta: Caixa OFX (comprovante PDF era imagem), tela Conciliar, conciliação #1 (fatura pagamento, precisa Caixa), analise por beneficiario/conta.
