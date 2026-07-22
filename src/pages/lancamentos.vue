@@ -4,7 +4,7 @@ import { useLancamentos } from '../composables/useLancamentos'
 import { useCategorias } from '../composables/useCategorias'
 
 const { lancamentos, reclassificar } = useLancamentos()
-const { categorias } = useCategorias()
+const { categorias, saveRegra, nomeCategoria } = useCategorias()
 
 const money = (v) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v || 0)
 const fmtData = (d) => d ? d.slice(8, 10) + '/' + d.slice(5, 7) : ''
@@ -32,7 +32,15 @@ const resumo = computed(() => {
   return r
 })
 
-async function mudar(l, e) { await reclassificar(l.id, e.target.value || null) }
+async function mudar(l, e) {
+  const catId = e.target.value || null
+  await reclassificar(l.id, catId)
+  if (!catId) return
+  const chave = (l.beneficiario || l.descricao || '').trim()
+  if (!chave) return
+  const padrao = window.prompt(`Criar regra "sempre que casar → ${nomeCategoria(catId)}"?\nEdite o texto (ex.: encurte pra pegar os parecidos) ou cancele:`, chave)
+  if (padrao && padrao.trim()) await saveRegra({ padrao: padrao.trim(), categoriaId: catId, ordem: 5 })
+}
 </script>
 
 <template>

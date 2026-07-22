@@ -43,6 +43,18 @@ const porCategoria = computed(() => {
 
 const top5 = computed(() => [...despesas.value].sort((a, b) => b.valor - a.valor).slice(0, 5))
 const topMax = computed(() => Math.max(...top5.value.map((l) => l.valor), 1))
+
+// Com quem/onde mais gasta (beneficiário do extrato; lojista da fatura no fallback).
+const porBeneficiario = computed(() => {
+  const map = {}
+  for (const l of despesas.value) {
+    const key = ((l.beneficiario || l.descricao || '—').trim()) || '—'
+    map[key] = (map[key] || 0) + l.valor
+  }
+  const arr = Object.entries(map).map(([nome, total]) => ({ nome, total })).sort((a, b) => b.total - a.total).slice(0, 8)
+  const max = Math.max(...arr.map((x) => x.total), 1)
+  return arr.map((x) => ({ ...x, bar: Math.round((x.total / max) * 100) }))
+})
 </script>
 
 <template>
@@ -86,6 +98,18 @@ const topMax = computed(() => Math.max(...top5.value.map((l) => l.valor), 1))
           <small style="color:var(--faint);font-size:10px">{{ fmtData(l.data) }}</small>
         </div>
         <span class="cash">{{ money(l.valor) }}</span>
+      </div>
+    </template>
+
+    <template v-if="porBeneficiario.length">
+      <div class="eyebrow" style="margin:22px 0 8px">Top beneficiários</div>
+      <div v-for="(b, i) in porBeneficiario" :key="b.nome" class="catrow" style="grid-template-columns:20px 1fr auto">
+        <b style="font-family:var(--mono);color:var(--acid);font-size:12px">{{ i + 1 }}</b>
+        <div style="min-width:0">
+          <div style="font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ b.nome }}</div>
+          <span class="bar" style="margin-top:5px"><i :style="{ width: b.bar + '%', background: 'var(--blue)' }"></i></span>
+        </div>
+        <span class="cash">{{ money(b.total) }}</span>
       </div>
     </template>
   </section>
