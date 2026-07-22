@@ -11,3 +11,4 @@ Task 5: complete (match.ts hash+matchOrigem, pass 2, commit 27ed7ac)
 Task 6: código completo (ingestMessage boleto+fatura, upsert por linha, replace-by-período, dedup hash). Deploy pendente (usuário). Não testável local (sem Deno).
 Task 7: complete (4 composables v2, lint ok)
 GATE backend: Nubank OK (178 itens, replace-by-period ok). EDP ausente (sem email no Gmail). Amazon bug (parser 0 no PDF real) — debug branch add, aguarda dump.
+Fix Amazon: unpdf entrega fatura em 1 linha; parser agora quebra por data + corta totais (test 2/2). Redeploy+re-sync pendente.
