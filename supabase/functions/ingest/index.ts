@@ -1,9 +1,140 @@
 import { createClient } from 'jsr:@supabase/supabase-js@2'
+import { b64urlToBytes, bytesToText, gmail, googleAccessToken, type Parts, pdfText, subjectQuery, walkParts } from './gmail.ts'
+import { boletoFromText } from './boleto.ts'
+import { parseBradescoFatura, parseNubankCsv, type RawTx } from './parsers.ts'
+import { type Regra, resolveCategoria } from './categorize.ts'
+import { txHash } from './match.ts'
 
-// A orquestração da ingestão (varre Gmail por origem, roteia parser, grava
-// lancamentos) é preenchida na Task 6. Aqui só o esqueleto do endpoint.
-async function syncUser(_supabase: any, userId: string, _clientId: string, _clientSecret: string) {
-  return { userId, ingested: 0 }
+// Upsert de pagamento por linha digitável (índice único é parcial → não dá pra
+// usar onConflict do supabase-js; select-then-insert/update resolve).
+async function upsertPagamento(supabase: any, row: any): Promise<string | null> {
+  const { data: ex } = await supabase.from('lancamentos').select('id')
+    .eq('user_id', row.user_id).eq('linha_digitavel', row.linha_digitavel).maybeSingle()
+  if (ex) { await supabase.from('lancamentos').update(row).eq('id', ex.id); return ex.id }
+  const { data: ins } = await supabase.from('lancamentos').insert(row).select('id').maybeSingle()
+  return ins?.id ?? null
+}
+
+async function ingestMessage(
+  supabase: any, userId: string, o: any, regras: Regra[], messageId: string, token: string, details: string[],
+): Promise<number> {
+  const msg = await gmail(`messages/${messageId}?format=full`, token)
+  const acc: Parts = { bodies: [], pdfs: [], csvs: [] }
+  walkParts(msg.payload, acc)
+
+  // ---------- boleto: 1 pagamento ----------
+  if (o.tipo === 'boleto') {
+    let found = null as ReturnType<typeof boletoFromText>
+    for (const body of acc.bodies) { found = boletoFromText(body); if (found?.dueDate) break }
+    if (!found?.dueDate) {
+      for (const pdf of acc.pdfs) {
+        const att = await gmail(`messages/${messageId}/attachments/${pdf.attachmentId}`, token)
+        if (att.data) { found = boletoFromText(await pdfText(b64urlToBytes(att.data))); if (found?.dueDate) break }
+      }
+    }
+    if (!found?.dueDate || !found.raw) return 0
+    const periodo = found.dueDate.slice(0, 7)
+    await upsertPagamento(supabase, {
+      user_id: userId, origem_id: o.id, conta_id: o.conta_id,
+      kind: 'pagamento', sentido: 'saida', natureza: o.natureza_default || 'despesa',
+      valor: found.amount ?? 0, data: found.dueDate, vencimento: found.dueDate,
+      status: 'pendente', linha_digitavel: found.raw,
+      descricao: o.nome, categoria_id: o.categoria_default, periodo,
+    })
+    details.push(`${o.nome} ${periodo}: ${found.amount ?? '—'}`)
+    return 1
+  }
+
+  // ---------- fatura_cartao: pagamento (só pagto) + N detalhes ----------
+  if (o.tipo === 'fatura_cartao') {
+    let txs: RawTx[] = []
+    let period: string | null = null
+    let fatTotal: number | null = null, fatDue: string | null = null, fatRaw: string | null = null
+
+    if (o.parser === 'nubank_csv_cartao') {
+      for (const c of acc.csvs) {
+        const att = await gmail(`messages/${messageId}/attachments/${c.attachmentId}`, token)
+        if (!att.data) continue
+        txs = parseNubankCsv(bytesToText(b64urlToBytes(att.data)))
+        const mm = c.name.match(/(\d{4})-(\d{2})-\d{2}\.csv$/)
+        if (mm) period = `${mm[1]}-${mm[2]}`
+      }
+    } else { // bradesco_pdf
+      for (const pdf of acc.pdfs) {
+        const att = await gmail(`messages/${messageId}/attachments/${pdf.attachmentId}`, token)
+        if (!att.data) continue
+        const text = await pdfText(b64urlToBytes(att.data))
+        const t = parseBradescoFatura(text, new Date().getUTCFullYear())
+        if (t.length) {
+          txs = t
+          const maxd = t.map((x) => x.txDate).sort().at(-1)!
+          const d = new Date(`${maxd}T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + 1)
+          period = d.toISOString().slice(0, 7)
+        }
+        const b = boletoFromText(text)
+        if (b?.dueDate) { fatTotal = b.amount; fatDue = b.dueDate; fatRaw = b.raw; period = period || b.dueDate.slice(0, 7) }
+      }
+    }
+    if (!period || !txs.length) return 0
+
+    // pagamento da fatura (apenas_pagamento) só se houver boleto
+    let pagamentoId: string | null = null
+    if (fatRaw && fatDue) {
+      pagamentoId = await upsertPagamento(supabase, {
+        user_id: userId, origem_id: o.id, conta_id: o.conta_id,
+        kind: 'pagamento', sentido: 'saida', natureza: 'apenas_pagamento',
+        valor: fatTotal ?? 0, data: fatDue, vencimento: fatDue, status: 'pendente',
+        linha_digitavel: fatRaw, descricao: `${o.nome} (fatura)`, periodo: period,
+      })
+    }
+
+    // detalhes: dedup por hash em JS, replace-by-(origem,período), insert
+    const seen = new Set<string>()
+    const rows: any[] = []
+    for (const t of txs) {
+      const hash = await txHash(userId, o.conta_id || '', t.txDate, t.amount, t.description)
+      if (seen.has(hash)) continue
+      seen.add(hash)
+      rows.push({
+        user_id: userId, origem_id: o.id, conta_id: o.conta_id, pagamento_id: pagamentoId,
+        kind: 'detalhe', sentido: 'saida', natureza: 'despesa',
+        valor: t.amount, data: t.txDate, descricao: t.description,
+        categoria_id: resolveCategoria(t.description, regras) || o.categoria_default,
+        periodo: period, hash,
+      })
+    }
+    await supabase.from('lancamentos').delete()
+      .eq('user_id', userId).eq('origem_id', o.id).eq('periodo', period).eq('kind', 'detalhe')
+    if (rows.length) await supabase.from('lancamentos').insert(rows)
+    details.push(`${o.nome} ${period}: ${rows.length} itens`)
+    return rows.length
+  }
+
+  return 0
+}
+
+async function syncUser(supabase: any, userId: string, clientId: string, clientSecret: string) {
+  const { data: integ } = await supabase.from('user_integrations').select('google_refresh_token').eq('user_id', userId).maybeSingle()
+  if (!integ?.google_refresh_token) return { userId, error: 'sem_gmail_conectado' }
+  const token = await googleAccessToken(integ.google_refresh_token, clientId, clientSecret)
+
+  const { data: origens } = await supabase.from('origens').select('*').eq('user_id', userId).eq('ativo', true)
+  const { data: regras } = await supabase.from('regras_categoria').select('padrao,categoria_id,ordem').eq('user_id', userId)
+
+  let ingested = 0
+  const details: string[] = []
+  for (const o of origens || []) {
+    let q = 'has:attachment newer_than:400d'
+    if (o.remetente) q += ` from:${o.remetente}`
+    const subj = subjectQuery(o.assunto_contem || '')
+    if (subj) q += ` subject:(${subj})`
+    const list = await gmail(`messages?q=${encodeURIComponent(q)}&maxResults=12`, token)
+    for (const m of list.messages || []) {
+      ingested += await ingestMessage(supabase, userId, o, (regras || []) as Regra[], m.id, token, details)
+    }
+  }
+  await supabase.from('user_integrations').update({ last_sync_at: new Date().toISOString() }).eq('user_id', userId)
+  return { userId, ingested, details }
 }
 
 const cors = {
