@@ -3,3 +3,8 @@
 Plan: docs/superpowers/plans/2026-07-22-provisiona-v2-f1.md
 Branch: redesign/v2
 
+Task 1: complete (schema v2 + RLS aplicado em produção, tabelas vazias)
+Task 2: complete (seed 6 cat / 5 regras / 2 contas / 3 origens em produção)
+Task 3: complete (scaffold ingest: parsers.ts, boleto.ts, gmail.ts, index.ts esqueleto)
+Task 4: complete (categorize.ts, pass 1, commit 6b221b7)
+Task 5: complete (match.ts hash+matchOrigem, pass 2, commit 27ed7ac)
