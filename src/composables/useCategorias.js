@@ -40,8 +40,15 @@ export function useCategorias() {
     await loadCategorias()
   }
 
+  // Lançamentos que usam a categoria ficam com categoria_id null (FK ON DELETE
+  // SET NULL); regras dela caem junto (ON DELETE CASCADE).
+  async function removeCategoria(id) {
+    await supabase.from('categorias').delete().eq('id', id)
+    await loadCategorias()
+  }
+
   const nomeCategoria = (id) => categorias.value.find((c) => c.id === id)?.nome || '—'
   const corCategoria = (id) => categorias.value.find((c) => c.id === id)?.cor || '#8a978f'
 
-  return { categorias, regras, loadCategorias, saveCategoria, saveRegra, removeRegra, nomeCategoria, corCategoria }
+  return { categorias, regras, loadCategorias, saveCategoria, saveRegra, removeRegra, removeCategoria, nomeCategoria, corCategoria }
 }

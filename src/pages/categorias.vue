@@ -1,8 +1,22 @@
 <script setup>
 import { reactive } from 'vue'
 import { useCategorias } from '../composables/useCategorias'
+import { useLancamentos } from '../composables/useLancamentos'
 
-const { categorias, regras, saveCategoria, saveRegra, removeRegra, nomeCategoria } = useCategorias()
+const { categorias, regras, saveCategoria, saveRegra, removeRegra, removeCategoria, nomeCategoria } = useCategorias()
+const { lancamentos } = useLancamentos()
+
+const usoCategoria = (id) => lancamentos.value.filter((l) => l.categoriaId === id).length
+async function excluirCat() {
+  if (!catForm.id) return
+  const n = usoCategoria(catForm.id)
+  const msg = n
+    ? `Excluir "${catForm.nome}"? ${n} lançamento(s) ficam sem categoria.`
+    : `Excluir "${catForm.nome}"?`
+  if (!confirm(msg)) return
+  await removeCategoria(catForm.id)
+  novaCat()
+}
 
 const catForm = reactive({ id: null, nome: '', cor: '#c7f04a', ordem: 0 })
 const regForm = reactive({ padrao: '', categoriaId: '', ordem: 10 })
@@ -39,8 +53,9 @@ async function addReg() {
       <input v-model="catForm.cor" type="color" style="width:46px;padding:2px" title="cor">
       <button class="btn primary" @click="salvarCat">{{ catForm.id ? 'Salvar' : '+' }}</button>
     </div>
-    <div v-if="catForm.id" style="margin-bottom:22px">
-      <button class="btn" @click="novaCat">cancelar edição</button>
+    <div v-if="catForm.id" style="margin-bottom:22px;display:flex;gap:8px">
+      <button class="btn" @click="novaCat">cancelar</button>
+      <button class="btn" style="color:var(--danger);border-color:var(--danger)" @click="excluirCat">Excluir</button>
     </div>
     <div v-else style="height:16px"></div>
 
