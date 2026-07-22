@@ -78,5 +78,5 @@ const fromRow = (row) => ({
   nominalAmount: row.nominal_amount === null ? null : Number(row.nominal_amount),
   payerName: row.payer_name, sourceChannel: row.source_channel, sender: row.sender,
   locatorHint: row.locator_hint, paymentMethod: row.payment_method, bankAccount: row.bank_account,
-  active: row.active,
+  active: row.active, isCard: Boolean(row.is_card),
 })

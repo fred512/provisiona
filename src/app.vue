@@ -265,6 +265,7 @@ import { copyToClipboard, useQuasar } from 'quasar'
 import { useBills } from './composables/useBills'
 import { useAuth } from './composables/useAuth'
 import { FREQUENCY_LABELS, useTemplates } from './composables/useTemplates'
+import { useCardTransactions } from './composables/useCardTransactions'
 import { parseBoleto } from './utils/boleto'
 import { formatCurrencyInput, parseCurrencyInput } from './utils/currency'
 
@@ -276,6 +277,7 @@ const themeMode = ref(storedTheme || systemTheme)
 $q.dark.set(themeMode.value === 'dark')
 const { sortedBills, syncMode, nubankNeed, waitingDocuments, scheduled, hasRealLocalBills, load, save, remove, markPaid, materialize, pushLocal, goLocal } = useBills()
 const { templates, activeTemplates, loadTemplates, saveTemplate, removeTemplate, pushLocalTemplates, goLocalTemplates } = useTemplates()
+const { cardTransactions, loadCardTransactions } = useCardTransactions()
 const { user, ready: authReady, init: initAuth, signInWithGoogle, signInWithEmail, signOut } = useAuth()
 const avatarUrl = computed(() => user.value?.user_metadata?.avatar_url || user.value?.user_metadata?.picture || '')
 const requireLogin = computed(() => isSupabaseConfigured && !user.value)
@@ -393,6 +395,7 @@ const nextDuePhrase = computed(() => {
 })
 
 const reportMonth = ref(new Date().toISOString().slice(0, 7))
+watch(reportMonth, (period) => loadCardTransactions(period).catch(() => {}))
 const monthOptions = computed(() => {
   const out = []
   const now = new Date()
@@ -406,9 +409,16 @@ const monthOptions = computed(() => {
 const monthBills = computed(() => sortedBills.value.filter((bill) => bill.dueDate.startsWith(reportMonth.value)))
 const monthTotal = computed(() => monthBills.value.reduce((sum, bill) => sum + Number(bill.amount || 0), 0))
 const monthPaid = computed(() => monthBills.value.filter((b) => b.status === 'paid').reduce((s, b) => s + Number(b.amount || 0), 0))
+// Modelos que são fatura de cartão: saem do total por categoria (o valor cheio)
+// e entram itemizados via card_transactions.
+const cardTemplateIds = computed(() => new Set(templates.value.filter((t) => t.isCard).map((t) => t.id)))
 const byCategory = computed(() => {
   const map = {}
-  for (const bill of monthBills.value) map[bill.category] = (map[bill.category] || 0) + Number(bill.amount || 0)
+  for (const bill of monthBills.value) {
+    if (cardTemplateIds.value.has(bill.templateId)) continue
+    map[bill.category] = (map[bill.category] || 0) + Number(bill.amount || 0)
+  }
+  for (const tx of cardTransactions.value) map[tx.category] = (map[tx.category] || 0) + Number(tx.amount || 0)
   const max = Math.max(...Object.values(map), 1)
   return Object.entries(map).sort((a, b) => b[1] - a[1]).map(([name, total]) => ({ name, total, pct: Math.round((total / max) * 100) }))
 })
@@ -576,6 +586,7 @@ async function syncAll() {
   await load()
   await loadTemplates()
   await runMaterialize()
+  await loadCardTransactions(reportMonth.value).catch(() => {})
 }
 
 async function importAll() {
