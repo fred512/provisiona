@@ -1,7 +1,7 @@
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 import { b64urlToBytes, bytesToText, gmail, googleAccessToken, type Parts, pdfText, subjectQuery, walkParts } from './gmail.ts'
 import { boletoFromText } from './boleto.ts'
-import { parseBradescoFatura, parseNubankCsv, type RawTx } from './parsers.ts'
+import { type ExtratoTx, parseBradescoFatura, parseNubankCsv, parseNubankExtrato, type RawTx } from './parsers.ts'
 import { type Regra, resolveCategoria } from './categorize.ts'
 import { txHash } from './match.ts'
 
@@ -108,6 +108,41 @@ async function ingestMessage(
     if (rows.length) await supabase.from('lancamentos').insert(rows)
     details.push(`${o.nome} ${period}: ${rows.length} itens`)
     return rows.length
+  }
+
+  // ---------- extrato_conta: N detalhes (débito=despesa / crédito=receita) ----------
+  if (o.tipo === 'extrato_conta') {
+    let txs: ExtratoTx[] = []
+    if (o.parser === 'nubank_extrato') {
+      for (const c of acc.csvs) {
+        const att = await gmail(`messages/${messageId}/attachments/${c.attachmentId}`, token)
+        if (att.data) txs = txs.concat(parseNubankExtrato(bytesToText(b64urlToBytes(att.data))))
+      }
+    }
+    if (!txs.length) return 0
+
+    const seen = new Set<string>()
+    const rows: any[] = []
+    for (const t of txs) {
+      const hash = await txHash(userId, o.conta_id || '', t.txDate, t.valor, t.descricao)
+      if (seen.has(hash)) continue
+      seen.add(hash)
+      const saida = t.valor < 0
+      rows.push({
+        user_id: userId, origem_id: o.id, conta_id: o.conta_id,
+        kind: 'detalhe', sentido: saida ? 'saida' : 'entrada', natureza: saida ? 'despesa' : 'receita',
+        valor: Math.abs(t.valor), data: t.txDate, descricao: t.descricao, beneficiario: t.beneficiario,
+        categoria_id: resolveCategoria(`${t.descricao} ${t.beneficiario}`, regras) || o.categoria_default,
+        periodo: t.txDate.slice(0, 7), hash,
+      })
+    }
+    // dedup por hash contra o que já existe (extratos podem se sobrepor).
+    const { data: existing } = await supabase.from('lancamentos').select('hash').in('hash', rows.map((r) => r.hash))
+    const have = new Set((existing || []).map((e: any) => e.hash))
+    const novos = rows.filter((r) => !have.has(r.hash))
+    if (novos.length) await supabase.from('lancamentos').insert(novos)
+    details.push(`${o.nome}: ${novos.length} novos / ${rows.length}`)
+    return novos.length
   }
 
   return 0
