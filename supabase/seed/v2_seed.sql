@@ -20,7 +20,8 @@ begin
     ('uber|99 ?ride|posto|shell|ipiranga','Transporte',2),
     ('kindle|prime|spotify|netflix|hbo|google one|microsoft|assinatura','Assinaturas',3),
     ('energia|edp|vivo|claro|telefone|iptu|condom','Contas',4),
-    ('carone|extrabom|mercad|padaria|restaurante|boteco|ifood|cacau','Alimentação',5)
+    ('carone|extrabom|mercad|padaria|restaurante|boteco|ifood|cacau','Alimentação',5),
+    ('.*','Compras',999)
   ) as v(p,c,o);
 
   insert into contas (user_id, nome, tipo) values
