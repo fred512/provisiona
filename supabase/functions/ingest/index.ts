@@ -1,7 +1,7 @@
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 import { b64urlToBytes, bytesToText, gmail, googleAccessToken, type Parts, pdfText, subjectQuery, walkParts } from './gmail.ts'
 import { boletoFromText } from './boleto.ts'
-import { type ExtratoTx, parseBradescoFatura, parseNubankCsv, parseNubankExtrato, type RawTx } from './parsers.ts'
+import { type ExtratoTx, parseBradescoFatura, parseCaixaExtrato, parseNubankCsv, parseNubankExtrato, type RawTx } from './parsers.ts'
 import { type Regra, resolveCategoria } from './categorize.ts'
 import { txHash } from './match.ts'
 
@@ -117,6 +117,11 @@ async function ingestMessage(
       for (const c of acc.csvs) {
         const att = await gmail(`messages/${messageId}/attachments/${c.attachmentId}`, token)
         if (att.data) txs = txs.concat(parseNubankExtrato(bytesToText(b64urlToBytes(att.data))))
+      }
+    } else if (o.parser === 'caixa_extrato') {
+      for (const p of acc.pdfs) {
+        const att = await gmail(`messages/${messageId}/attachments/${p.attachmentId}`, token)
+        if (att.data) txs = txs.concat(parseCaixaExtrato(await pdfText(b64urlToBytes(att.data))))
       }
     }
     if (!txs.length) return 0

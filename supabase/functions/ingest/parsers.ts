@@ -68,6 +68,35 @@ export function parseNubankExtrato(csv: string): ExtratoTx[] {
   return out
 }
 
+// ---------- Caixa: extrato "por período" (PDF texto) ----------
+// Linha: DD/MM/YYYY - HH:MM:SS  NrDoc  Histórico  Favorecido  CPF/CNPJ  Valor(D/C)  Saldo(C/D).
+// D = saída (negativo), C = entrada. Ignora SALDO DIA/ANTERIOR. Robusto a merge
+// do unpdf: quebra por data.
+const CX_HIST = /^(PAGAMENTO DE BOLETO|PAG BOLETO IBC|PAGAMENTO TELEFONE IBC|PIX ENVIADO|PIX RECEBIDO|SALARIO CAIXA|D[EÉ]BITO EM CONTA|CR[EÉ]DITO EM CONTA)/i
+const CX_DOC = /\*{1,3}[\d.]+\/?\d*-?\*{1,3}/
+
+export function parseCaixaExtrato(text0: string): ExtratoTx[] {
+  const text = text0.replace(/(\d{2}\/\d{2}\/\d{4})/g, '\n$1')
+  const money = /(-?\d{1,3}(?:\.\d{3})*,\d{2})\s*([DC])\b/g
+  const out: ExtratoTx[] = []
+  for (const raw of text.split(/\r?\n/)) {
+    const l = raw.trim().replace(/\s+/g, ' ')
+    const md = l.match(/^(\d{2})\/(\d{2})\/(\d{4})\s*-?\s*\d{2}:\d{2}:\d{2}\s*\d{0,6}\s*(.*)$/)
+    if (!md) continue
+    if (/^SALDO (DIA|ANTERIOR)/i.test(md[4])) continue
+    const monies = [...md[4].matchAll(money)]
+    if (!monies.length) continue
+    const [full, valStr, dc] = monies[0] // 1º "money D/C" = valor (2º é o saldo)
+    const valor = Number(valStr.replace(/\./g, '').replace(',', '.'))
+    if (!Number.isFinite(valor)) continue
+    const desc = md[4].slice(0, md[4].indexOf(full)).replace(CX_DOC, '').replace(/\s+/g, ' ').trim()
+    const hist = (desc.match(CX_HIST) || [''])[0]
+    const benef = desc.slice(hist.length).trim()
+    out.push({ txDate: `${md[3]}-${md[2]}-${md[1]}`, valor: dc === 'D' ? -Math.abs(valor) : Math.abs(valor), ident: '', descricao: desc, beneficiario: benef })
+  }
+  return out
+}
+
 // ---------- Bradesco (Amazon Card) "Lançamentos": texto do PDF ----------
 const MONEY = /-?\d{1,3}(?:\.\d{3})*,\d{2}/g
 const isDate = (l: string) => /^\d{2}\/\d{2}\b/.test(l)
