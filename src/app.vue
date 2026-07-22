@@ -13,7 +13,16 @@
   <div v-else class="v2-shell">
     <header class="v2-top">
       <span class="v2-brand"><i><span></span><span></span><span></span></i> PROVISIONA</span>
-      <button @click="sair">sair</button>
+      <div class="v2-actions">
+        <button class="ic" :title="tema === 'dark' ? 'Modo claro' : 'Modo escuro'" @click="toggleTema">
+          <svg v-if="tema === 'dark'" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6L19 19M19 5l-1.4 1.4M6.4 17.6L5 19" /></svg>
+          <svg v-else viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z" /></svg>
+        </button>
+        <img v-if="avatar" :src="avatar" class="v2-avatar" :alt="nome" referrerpolicy="no-referrer">
+        <button class="ic" title="Sair" @click="sair">
+          <svg viewBox="0 0 24 24"><path d="M15 4h3a2 2 0 012 2v12a2 2 0 01-2 2h-3M10 17l5-5-5-5M15 12H3" /></svg>
+        </button>
+      </div>
     </header>
     <main class="v2-main"><NuxtPage /></main>
     <nav class="nav">
@@ -50,5 +59,19 @@ async function sair() {
   try { await signOut(); location.reload() } catch (e) { alert(e.message) }
 }
 
-onMounted(() => init(() => carregarTudo()))
+const tema = ref('dark')
+function aplicarTema(t) {
+  tema.value = t
+  document.documentElement.dataset.theme = t
+  try { localStorage.setItem('provisiona:tema', t) } catch { /* ignore */ }
+}
+function toggleTema() { aplicarTema(tema.value === 'dark' ? 'light' : 'dark') }
+
+const avatar = computed(() => user.value?.user_metadata?.avatar_url || user.value?.user_metadata?.picture || '')
+const nome = computed(() => user.value?.user_metadata?.full_name || user.value?.user_metadata?.name || user.value?.email || 'perfil')
+
+onMounted(() => {
+  aplicarTema(localStorage.getItem('provisiona:tema') || 'dark')
+  init(() => carregarTudo())
+})
 </script>
