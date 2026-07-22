@@ -16,7 +16,7 @@ async function upsertPagamento(supabase: any, row: any): Promise<string | null> 
 }
 
 async function ingestMessage(
-  supabase: any, userId: string, o: any, regras: Regra[], messageId: string, token: string, details: string[],
+  supabase: any, userId: string, o: any, regras: Regra[], messageId: string, token: string, details: string[], titular: string,
 ): Promise<number> {
   const msg = await gmail(`messages/${messageId}?format=full`, token)
   const acc: Parts = { bodies: [], pdfs: [], csvs: [] }
@@ -128,9 +128,13 @@ async function ingestMessage(
       if (seen.has(hash)) continue
       seen.add(hash)
       const saida = t.valor < 0
+      // Conciliação #3: transferência pra/da própria conta (beneficiário = titular) → movimentação.
+      const ownerKey = titular.split(/\s+/).slice(0, 2).join(' ').toUpperCase()
+      const proprio = ownerKey.length > 2 && (t.beneficiario || '').toUpperCase().startsWith(ownerKey)
       rows.push({
         user_id: userId, origem_id: o.id, conta_id: o.conta_id,
-        kind: 'detalhe', sentido: saida ? 'saida' : 'entrada', natureza: saida ? 'despesa' : 'receita',
+        kind: 'detalhe', sentido: saida ? 'saida' : 'entrada',
+        natureza: proprio ? 'apenas_movimentacao' : (saida ? 'despesa' : 'receita'),
         valor: Math.abs(t.valor), data: t.txDate, descricao: t.descricao, beneficiario: t.beneficiario,
         categoria_id: resolveCategoria(`${t.descricao} ${t.beneficiario}`, regras) || o.categoria_default,
         periodo: t.txDate.slice(0, 7), hash,
@@ -155,6 +159,11 @@ async function syncUser(supabase: any, userId: string, clientId: string, clientS
 
   const { data: origens } = await supabase.from('origens').select('*').eq('user_id', userId).eq('ativo', true)
   const { data: regras } = await supabase.from('regras_categoria').select('padrao,categoria_id,ordem').eq('user_id', userId)
+  let titular = ''
+  try {
+    const { data: au } = await supabase.auth.admin.getUserById(userId)
+    titular = (au?.user?.user_metadata?.full_name || au?.user?.user_metadata?.name || '').trim()
+  } catch { /* sem nome → conciliação por nome desligada */ }
 
   let ingested = 0
   const details: string[] = []
@@ -165,7 +174,7 @@ async function syncUser(supabase: any, userId: string, clientId: string, clientS
     if (subj) q += ` subject:(${subj})`
     const list = await gmail(`messages?q=${encodeURIComponent(q)}&maxResults=12`, token)
     for (const m of list.messages || []) {
-      ingested += await ingestMessage(supabase, userId, o, (regras || []) as Regra[], m.id, token, details)
+      ingested += await ingestMessage(supabase, userId, o, (regras || []) as Regra[], m.id, token, details, titular)
     }
   }
   await supabase.from('user_integrations').update({ last_sync_at: new Date().toISOString() }).eq('user_id', userId)
