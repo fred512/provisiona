@@ -15,3 +15,9 @@ Fix Amazon: unpdf entrega fatura em 1 linha; parser agora quebra por data + cort
 GATE backend FECHADO: Amazon(jun9/jul10/ago8)+Nubank(178) verificados; catch-all Compras add+backfill. Backend v2 ok ponta-a-ponta.
 Task 6: complete (verificado em produção).
 Task 8-12: complete (shell app.vue + pages/ + 5 telas + css v2; lint ok; npm run build OK).
+
+=== F1 FECHADA ===
+Task 8-13: telas + tema/avatar + sticky + filtro beneficiário em Lançamentos. F1 verificada visualmente pelo usuário. Debug endpoint mantido p/ F2.
+
+=== F2 INICIADA ===
+Migration beneficiario aplicada. Extratos achados no Gmail: Caixa 19f8a6272dc79c9f (pdf), Nubank conta 19f875c04a7f3eb7 (csv). Debug estendido p/ dumpar CSV. Aguarda dumps reais p/ escrever parsers caixa_extrato + nubank_extrato.
