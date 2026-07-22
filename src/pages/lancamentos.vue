@@ -47,8 +47,9 @@ async function mudar(l, e) { await reclassificar(l.id, e.target.value || null) }
           <span><i>Itens</i><b>{{ lista.length }}</b></span>
         </div>
       </div>
-      <div style="margin-bottom:8px">
-        <input v-model="busca" style="width:100%" placeholder="🔍 filtrar por beneficiário / lojista">
+      <div style="margin-bottom:8px;display:flex;gap:8px">
+        <input v-model="busca" style="flex:1" placeholder="🔍 filtrar por beneficiário / lojista">
+        <button v-if="busca" class="btn" title="Limpar filtro" @click="busca = ''">✕</button>
       </div>
       <div class="filters" style="padding-bottom:6px">
         <button v-for="p in periodos" :key="p" class="chip" :class="{ on: p === mes }" @click="mes = p">{{ p }}</button>
