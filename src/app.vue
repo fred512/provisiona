@@ -315,6 +315,7 @@ import { useBills } from './composables/useBills'
 import { useAuth } from './composables/useAuth'
 import { FREQUENCY_LABELS, useTemplates } from './composables/useTemplates'
 import { parseBoleto } from './utils/boleto'
+import { suggestCategory } from './utils/category'
 import { formatCurrencyInput, parseCurrencyInput } from './utils/currency'
 
 const $q = useQuasar()
@@ -381,7 +382,7 @@ const tplDraft = reactive(blankTemplate())
 const tplAmountText = ref('')
 const frequencyOptions = Object.entries(FREQUENCY_LABELS).map(([value, label]) => ({ value, label }))
 const frequencyLabel = (value) => FREQUENCY_LABELS[value] || value
-const categories = ['Moradia', 'Educação', 'Saúde', 'Comunicação', 'Assinaturas', 'Impostos', 'Outros']
+const categories = ['Moradia', 'Transporte', 'Educação', 'Saúde', 'Comunicação', 'Assinaturas', 'Impostos', 'Outros']
 const sourceOptions = ['Gmail', 'WhatsApp', 'DDA Nubank', 'Portal', 'Aplicativo', 'Outro']
 const paymentOptions = ['Boleto', 'Débito automático', 'Pix']
 const statusOptions = [{ label: 'Todos os status', value: 'all' }, { label: 'Aguardando documento', value: 'waiting_document' }, { label: 'Documento localizado', value: 'document_found' }, { label: 'Agendado', value: 'scheduled' }, { label: 'Pago', value: 'paid' }]
@@ -418,8 +419,8 @@ const catOf = (bill) => (bill.category || '').trim() || 'Outros'
 const chartBills = computed(() => sortedBills.value.filter((b) => !isOutlier(b)))
 const outlierBills = computed(() => sortedBills.value.filter(isOutlier))
 // Cor fixa por categoria (a cor segue o tipo, não a posição no ranking).
-const CATEGORY_SLOTS = { Moradia: 1, 'Educação': 2, 'Saúde': 3, 'Comunicação': 4, Assinaturas: 5, Impostos: 6, Outros: 7 }
-const catSlot = (name) => CATEGORY_SLOTS[name] || 8
+const CATEGORY_SLOTS = { Moradia: 1, 'Educação': 2, 'Saúde': 3, 'Comunicação': 4, Assinaturas: 5, Impostos: 6, Transporte: 7, Outros: 8 }
+const catSlot = (name) => CATEGORY_SLOTS[name] || 9
 const catColor = (name) => `var(--cat-${catSlot(name)})`
 const byCatOrder = (a, b) => catSlot(a) - catSlot(b) || a.localeCompare(b)
 
@@ -599,6 +600,26 @@ function confirmRemoveTemplate() {
   })
 }
 
+// Despesa nova: sugere o tipo pelo nome (ex.: "Uber", "Posto Shell" → Transporte)
+// enquanto o usuário não escolheu outro tipo à mão.
+let draftCategoryAuto = null
+watch(() => draft.title, (title) => {
+  if (draft.id) return
+  const suggestion = suggestCategory(title)
+  if (suggestion && (draft.category === blankBill().category || draft.category === draftCategoryAuto)) {
+    draft.category = suggestion
+    draftCategoryAuto = suggestion
+  }
+})
+let tplCategoryAuto = null
+watch(() => tplDraft.title, (title) => {
+  if (tplDraft.id) return
+  const suggestion = suggestCategory(title)
+  if (suggestion && (tplDraft.category === blankTemplate().category || tplDraft.category === tplCategoryAuto)) {
+    tplDraft.category = suggestion
+    tplCategoryAuto = suggestion
+  }
+})
 watch(() => draft.barcode, (value, old) => {
   if (!value || value === old || !editorOpen.value) return
   const parsed = parseBoleto(value)
