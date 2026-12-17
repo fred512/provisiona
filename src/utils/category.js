@@ -6,7 +6,7 @@ const RULES = [
     patterns: [
       /\bgasolina\b/, /\betanol\b/, /\balcool\b/, /\bdiesel\b/, /\bcombustivel\b/,
       /\bposto\b/, /\bauto ?posto\b/, /\bshell\b/, /\bipiranga\b/, /\bpetrobras\b/, /\bbr mania\b/,
-      /\buber\b/, /(^|\s)99 ?(\*|app\b|pop\b|taxi\b|tecnologia\b)/, /^99$/, /\bcabify\b/, /\bestacionamento\b/, /\bpedagio\b/,
+      /\buber/, /[\s*]99 ?ride\b/, /(^|\s)99 ?(\*|app\b|pop\b|taxi\b|tecnologia\b)/, /^99$/, /\bcabify\b/, /\bestacionamento\b/, /\bpedagio\b/,
     ],
   },
 ]
