@@ -253,50 +253,100 @@ const cors = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 }
 
+// ---------- Quem está chamando ----------
+// "service": o cron (pg_cron) ou você, com a chave secreta do projeto.
+// "user": um usuário logado no app, identificado pelo JWT da sessão.
+// Qualquer outra coisa (sem token, chave pública/anon, token inválido) é recusada.
+type Caller = { kind: 'service' } | { kind: 'user'; userId: string }
+
+function bearerToken(req: Request): string {
+  const header = req.headers.get('Authorization') || ''
+  return header.startsWith('Bearer ') ? header.slice(7).trim() : ''
+}
+
+function serviceKeys(): string[] {
+  const keys: unknown[] = [Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')]
+  // Chaves secretas no formato novo (sb_secret_...), quando o projeto as usa.
+  try {
+    const raw = Deno.env.get('SUPABASE_SECRET_KEYS')
+    if (raw) keys.push(...Object.values(JSON.parse(raw)))
+  } catch { /* formato inesperado: ignora */ }
+  return keys.filter((k): k is string => typeof k === 'string' && k.length > 0)
+}
+
+function sameString(a: string, b: string) {
+  if (a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  return diff === 0
+}
+
+async function identifyCaller(req: Request, admin: any): Promise<Caller | null> {
+  const token = bearerToken(req)
+  if (!token) return null
+  if (serviceKeys().some((k) => sameString(k, token))) return { kind: 'service' }
+  const { data, error } = await admin.auth.getUser(token)
+  if (error || !data?.user?.id) return null
+  return { kind: 'user', userId: data.user.id }
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
+
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL')!
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
   const clientId = Deno.env.get('GOOGLE_CLIENT_ID')
   const clientSecret = Deno.env.get('GOOGLE_CLIENT_SECRET')
-  if (!clientId || !clientSecret) return new Response(JSON.stringify({ error: 'missing_google_secrets' }), { status: 500, headers: { ...cors, 'Content-Type': 'application/json' } })
+  if (!clientId || !clientSecret) return json({ error: 'missing_google_secrets' }, 500)
 
   const admin = createClient(supabaseUrl, serviceKey)
 
-  // Descobre o alvo: se veio um JWT de usuário, sincroniza só ele; senão (cron), todos.
-  const authHeader = req.headers.get('Authorization')?.replace('Bearer ', '') || ''
-  let targetUserId: string | null = null
-  if (authHeader && authHeader !== serviceKey) {
-    const { data } = await admin.auth.getUser(authHeader)
-    targetUserId = data?.user?.id || null
-  }
+  // Usuário logado sincroniza só a própria conta; o cron (chave secreta) sincroniza todos.
+  const caller = await identifyCaller(req, admin)
+  if (!caller) return json({ error: 'unauthorized' }, 401)
 
-  const json = (body: unknown, status = 200) =>
-    new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
-
-  // Modo diagnóstico: { debug_message_id, user_id } → devolve o que foi extraído.
   let payload: any = {}
   try { payload = await req.json() } catch { /* sem corpo */ }
+
+  // Modo diagnóstico: { debug_message_id } → devolve o que foi extraído da mensagem.
+  // Usuário logado: só do próprio Gmail. Chave secreta: informe também user_id.
   if (payload?.debug_message_id) {
-    const { data: integ } = await admin.from('user_integrations').select('google_refresh_token').eq('user_id', payload.user_id).maybeSingle()
-    const token = await googleAccessToken(integ.google_refresh_token, clientId, clientSecret)
-    const msg = await gmail(`messages/${payload.debug_message_id}?format=full`, token)
-    const acc = { bodies: [] as string[], pdfs: [] as { attachmentId: string }[] }
-    walkParts(msg.payload, acc)
-    const out: any = { bodyCandidates: [], pdfs: [] }
-    for (const body of acc.bodies) out.bodyCandidates.push(...candidateLines(body))
-    for (const pdf of acc.pdfs.slice(0, 2)) {
-      const att = await gmail(`messages/${payload.debug_message_id}/attachments/${pdf.attachmentId}`, token)
-      const text = att.data ? await pdfText(b64urlToBytes(att.data)) : ''
-      out.pdfs.push({ len: text.length, snippet: text.slice(0, 500), candidates: candidateLines(text) })
+    const messageId = String(payload.debug_message_id)
+    if (!/^[A-Za-z0-9]{8,64}$/.test(messageId)) return json({ error: 'invalid_message_id' }, 400)
+    let userId: string
+    if (caller.kind === 'user') {
+      if (payload.user_id && payload.user_id !== caller.userId) return json({ error: 'forbidden' }, 403)
+      userId = caller.userId
+    } else {
+      if (!payload.user_id) return json({ error: 'user_id_required' }, 400)
+      userId = String(payload.user_id)
     }
-    return json(out)
+    try {
+      const { data: integ } = await admin.from('user_integrations').select('google_refresh_token').eq('user_id', userId).maybeSingle()
+      if (!integ?.google_refresh_token) return json({ error: 'sem_gmail_conectado' }, 404)
+      const token = await googleAccessToken(integ.google_refresh_token, clientId, clientSecret)
+      const msg = await gmail(`messages/${messageId}?format=full`, token)
+      const acc = { bodies: [] as string[], pdfs: [] as { attachmentId: string }[] }
+      walkParts(msg.payload, acc)
+      const out: any = { bodyCandidates: [], pdfs: [] }
+      for (const body of acc.bodies) out.bodyCandidates.push(...candidateLines(body))
+      for (const pdf of acc.pdfs.slice(0, 2)) {
+        const att = await gmail(`messages/${messageId}/attachments/${pdf.attachmentId}`, token)
+        const text = att.data ? await pdfText(b64urlToBytes(att.data)) : ''
+        out.pdfs.push({ len: text.length, snippet: text.slice(0, 500), candidates: candidateLines(text) })
+      }
+      return json(out)
+    } catch (e) {
+      return json({ error: String(e) }, 500)
+    }
   }
 
   try {
-    if (targetUserId) {
-      return json(await syncUser(admin, targetUserId, clientId, clientSecret))
+    if (caller.kind === 'user') {
+      return json(await syncUser(admin, caller.userId, clientId, clientSecret))
     }
     const { data: rows } = await admin.from('user_integrations').select('user_id')
     const results = []
