@@ -21,14 +21,14 @@ begin
   end loop;
 
   for c in select * from (values
-    ('uber|99 ?ride|99 ?app|99 ?pop|99 ?taxi|cabify|posto|shell|ipiranga|petrobras|combust|gasolina|etanol|estacionamento|allpark|ped[aá]gio', 'Transporte', 1),
+    ('\buber|\b99 ?(ride|app|pop|taxi|tecnologia)\b|\bauto ?posto|\bposto\b|\bshell\b|ipiranga|petrobras|br mania|gasolina|etanol|combust[ií]vel|cabify|estacionamento|allpark|ped[aá]gio', 'Transporte', 1),
     ('drogaria|drogasil|farm[aá]cia|pacheco|panvel|hospital|cl[ií]nica|laborat|ilhamed', 'Saúde', 2),
     ('netflix|spotify|hbo|disney|prime video|kindle|google one|google cloud|microsoft|openai|chatgpt|youtube|assinatura', 'Assinaturas', 3),
     ('alura|udemy|curso|mensalidade|uvv', 'Educação', 4),
-    ('luz|g[aá]s|energia|edp|condom|aluguel|iptu', 'Moradia', 5),
-    ('pag fone|vivo|claro|tim |telefone|internet', 'Contas', 6),
+    ('\bluz\b|\bg[aá]s\b|energia|edp|condom|aluguel|iptu', 'Moradia', 5),
+    ('pag fone|vivo|claro|\btim\b|telefone|internet', 'Contas', 6),
     ('extrabom|extraplus|carone|hortomercad|wizmart|supermerc|atacad|conveni', 'Mercado', 7),
-    ('bar |boteco|barril|restaurante|padaria|ifood|z[eé] delivery|cacau show|bacio di latte|lindt|churrasq|coco bambu', 'Alimentação', 8),
+    ('\bbar\b|boteco|barril|restaurante|padaria|ifood|z[eé] delivery|cacau show|bacio di latte|lindt|churrasq|coco bambu', 'Alimentação', 8),
     ('natacao|regatas|loteria|cinema|ingresso', 'Lazer', 9),
     ('temu|aliexpress|shopee|mercadolivre|amazon|kalunga', 'Compras', 10)
   ) as v(padrao, cat, ordem) loop

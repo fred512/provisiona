@@ -169,6 +169,23 @@ async function ingestMessage(
   return 0
 }
 
+// Reaplica as regras de categoria a todos os detalhes que o usuário não travou
+// (reclassificação manual trava). Assim regra nova vale também para o passado.
+async function reclassificar(supabase: any, userId: string, regras: Regra[]) {
+  if (!regras.length) return 0
+  const { data: rows } = await supabase.from('lancamentos')
+    .select('id, descricao, beneficiario, categoria_id')
+    .eq('user_id', userId).eq('kind', 'detalhe').eq('categoria_travada', false)
+  let n = 0
+  for (const r of rows || []) {
+    const nova = resolveCategoria(`${r.descricao || ''} ${r.beneficiario || ''}`, regras)
+    if (!nova || nova === r.categoria_id) continue
+    await supabase.from('lancamentos').update({ categoria_id: nova }).eq('id', r.id)
+    n++
+  }
+  return n
+}
+
 async function syncUser(supabase: any, userId: string, clientId: string, clientSecret: string) {
   const { data: integ } = await supabase.from('user_integrations').select('google_refresh_token').eq('user_id', userId).maybeSingle()
   if (!integ?.google_refresh_token) return { userId, error: 'sem_gmail_conectado' }
@@ -195,7 +212,8 @@ async function syncUser(supabase: any, userId: string, clientId: string, clientS
     }
   }
   await supabase.from('user_integrations').update({ last_sync_at: new Date().toISOString() }).eq('user_id', userId)
-  return { userId, ingested, details }
+  const reclassificados = await reclassificar(supabase, userId, (regras || []) as Regra[])
+  return { userId, ingested, reclassificados, details }
 }
 
 const cors = {
