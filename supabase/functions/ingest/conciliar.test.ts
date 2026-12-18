@@ -34,3 +34,16 @@ Deno.test('Pix sem destinatário casa por valor e data; forma de pagamento separ
   assert.deepEqual(r.map((x) => [x.billId, x.hash]), [['van', 'p']])
   assert.equal(conciliar([{ id: 'van', amount: 550, due_date: '2026-10-05' }], debs, new Set()).length, 0) // sem forma: ambíguo
 })
+
+Deno.test('UVV: com desconto até o dia 1º (+fim de semana), valor cheio depois', () => {
+  const uvv = (due: string, ate: string) => ({ id: due, amount: 1982.7, nominal_amount: 2203, discount_until: ate, due_date: due, payment_method: 'Boleto' })
+  const debs = [
+    { hash: 'jul', valor: 1982.7, data: '2026-07-01', descricao: 'PAG BOLETO' },
+    { hash: 'ago', valor: 1982.7, data: '2026-08-03', descricao: 'PAG BOLETO' }, // 01/08 foi sábado
+    { hash: 'set', valor: 2203, data: '2026-09-08', descricao: 'PAG BOLETO' },
+  ]
+  const r = conciliar([uvv('2026-07-05', '2026-07-01'), uvv('2026-08-05', '2026-08-01'), uvv('2026-09-05', '2026-09-01')], debs, new Set())
+  assert.deepEqual(r.map((x) => [x.billId, x.hash]), [['2026-07-05', 'jul'], ['2026-08-05', 'ago'], ['2026-09-05', 'set']])
+  // pagou cheio antes do dia 1º: não casa com o valor com desconto
+  assert.equal(conciliar([uvv('2026-10-05', '2026-10-01')], [{ hash: 'x', valor: 1982.7, data: '2026-10-08', descricao: 'PAG BOLETO' }], new Set()).length, 0)
+})
