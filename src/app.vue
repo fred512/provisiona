@@ -132,31 +132,79 @@
           </template>
 
           <template v-else-if="activeView === 'report'">
-            <header class="sub-heading"><div><span class="eyebrow mono">RELATÓRIO</span><h1>Análise de gastos</h1></div><q-select v-model="reportMonth" outlined dense :options="monthOptions" emit-value map-options /></header>
+            <header class="sub-heading"><div><span class="eyebrow mono">DASHBOARD DE GASTOS</span><h1>Despesas por mês</h1></div><q-select v-model="reportMonth" outlined dense :options="monthOptions" emit-value map-options /></header>
+
+            <div v-if="outlierBills.length" class="outlier-note" role="note">
+              <q-icon name="error_outline" size="20px" />
+              <p><b>{{ outlierBills.length }} despesa{{ outlierBills.length === 1 ? '' : 's' }} com valor acima de {{ money(OUTLIER_LIMIT) }} ficou fora dos gráficos.</b> Provável leitura errada de boleto: <template v-for="(bill, i) in outlierBills" :key="bill.id"><button type="button" @click="openEditor(bill)">{{ bill.title }} ({{ money(bill.amount) }}, {{ formatDate(bill.dueDate) }})</button>{{ i !== outlierBills.length - 1 ? ', ' : '' }}</template>.</p>
+            </div>
+
             <section class="report-tiles">
-              <article><span class="mono">TOTAL DO MÊS</span><strong>{{ money(monthTotal) }}</strong><small>{{ monthBills.length }} compromisso{{ monthBills.length === 1 ? '' : 's' }}</small></article>
+              <article><span class="mono">TOTAL DO MÊS</span><strong>{{ money(monthTotal) }}</strong><small>{{ monthBills.length }} despesa{{ monthBills.length === 1 ? '' : 's' }} · {{ reportMonthShort }}</small></article>
               <article><span class="mono">PAGO</span><strong>{{ money(monthPaid) }}</strong><small>{{ Math.round(monthTotal ? (monthPaid / monthTotal) * 100 : 0) }}% executado</small></article>
               <article><span class="mono">EM ABERTO</span><strong>{{ money(monthTotal - monthPaid) }}</strong><small>a provisionar</small></article>
+              <article><span class="mono">MÉDIA MENSAL</span><strong>{{ money(monthlyAverage) }}</strong><small>{{ monthTotal && monthlyAverage ? `${monthTotal >= monthlyAverage ? '+' : '−'}${Math.abs(Math.round((monthTotal / monthlyAverage - 1) * 100))}% neste mês` : 'meses com despesas, até hoje' }}</small></article>
             </section>
+
             <section class="section-block">
-              <div class="section-title"><div><span class="mono">LINHA DO TEMPO · 6 MESES</span><h2>Evolução</h2></div></div>
-              <div class="trend-chart" role="img" aria-label="Total de despesas por mês na janela de seis meses">
-                <button v-for="m in monthlySeries" :key="m.value" class="trend-col" :class="{ active: m.value === reportMonth }" :title="`${m.label} · ${money(m.total)}`" @click="reportMonth = m.value">
-                  <span class="trend-value mono">{{ m.total ? money(m.total) : '—' }}</span>
-                  <span class="trend-bar"><i :style="{ height: m.pct + '%' }"></i></span>
-                  <span class="trend-label mono">{{ m.label }}</span>
-                </button>
+              <div class="section-title"><div><span class="mono">ÚLTIMOS 12 MESES · POR TIPO</span><h2>Evolução das despesas</h2></div></div>
+              <div class="spend-chart" role="group" aria-label="Despesas por mês, empilhadas por tipo">
+                <div v-for="m in monthlySeries" :key="m.value" class="spend-col" :class="{ active: m.value === reportMonth }" @click="reportMonth = m.value">
+                  <span class="spend-value mono">{{ m.total ? moneyShort(m.total) : '—' }}</span>
+                  <div class="spend-stack" :style="{ height: m.height + 'px' }">
+                    <button
+                      v-for="seg in m.segments"
+                      :key="seg.name"
+                      type="button"
+                      class="spend-seg"
+                      :style="{ flexGrow: seg.total, background: catColor(seg.name) }"
+                      :aria-label="`${seg.name} em ${m.full}: ${money(seg.total)}. Ver despesas`"
+                      @pointerenter="hoverCat($event, seg.name, m.value)"
+                      @pointerleave="leaveCat(seg.name, m.value)"
+                      @click.stop="openCat(seg.name, m.value)"
+                    ></button>
+                  </div>
+                  <button type="button" class="spend-label mono" :aria-pressed="m.value === reportMonth" :aria-label="`Selecionar ${m.full}`">{{ m.label }}<small>{{ m.year }}</small></button>
+                </div>
               </div>
+              <div v-if="chartCategories.length" class="cat-legend"><span v-for="name in chartCategories" :key="name"><i :style="{ background: catColor(name) }"></i>{{ name }}</span></div>
+              <p class="chart-hint">{{ hoverHint }}</p>
+              <details class="chart-table">
+                <summary>Ver tabela por mês</summary>
+                <table>
+                  <thead><tr><th>Mês</th><th v-for="name in chartCategories" :key="name">{{ name }}</th><th>Total</th></tr></thead>
+                  <tbody><tr v-for="m in monthlySeries" :key="m.value"><th>{{ m.full }}</th><td v-for="name in chartCategories" :key="name">{{ m.byCat[name] ? money(m.byCat[name]) : '—' }}</td><td><b>{{ m.total ? money(m.total) : '—' }}</b></td></tr></tbody>
+                </table>
+              </details>
             </section>
+
             <section class="section-block">
-              <div class="section-title"><div><span class="mono">POR CATEGORIA</span><h2>Onde o dinheiro vai</h2></div></div>
+              <div class="section-title">
+                <div><span class="mono">{{ catScope === 'month' ? `GASTOS POR TIPO · ${reportMonthShort}` : 'GASTOS POR TIPO · 12 MESES' }}</span><h2>Onde o dinheiro vai</h2></div>
+                <q-btn-toggle v-model="catScope" class="scope-toggle" dense unelevated no-caps toggle-color="dark" :options="[{ label: 'Mês', value: 'month' }, { label: '12 meses', value: 'year' }]" />
+              </div>
               <div class="cat-list">
-                <div v-for="cat in byCategory" :key="cat.name" class="cat-row"><span>{{ cat.name }}</span><span class="cat-bar"><i :style="{ width: cat.pct + '%' }"></i></span><b>{{ money(cat.total) }}</b></div>
-                <p v-if="!byCategory.length" class="empty-note">Sem despesas neste mês.</p>
+                <button
+                  v-for="cat in byCategory"
+                  :key="cat.name"
+                  type="button"
+                  class="cat-row"
+                  :aria-label="`${cat.name}: ${money(cat.total)}, ${cat.count} despesa${cat.count === 1 ? '' : 's'}. Ver despesas`"
+                  @pointerenter="hoverCat($event, cat.name, catScopeMonth)"
+                  @pointerleave="leaveCat(cat.name, catScopeMonth)"
+                  @click="openCat(cat.name, catScopeMonth)"
+                >
+                  <span class="cat-name"><i :style="{ background: catColor(cat.name) }"></i>{{ cat.name }}<small>{{ cat.count }} despesa{{ cat.count === 1 ? '' : 's' }}</small></span>
+                  <span class="cat-bar"><i :style="{ width: cat.pct + '%', background: catColor(cat.name) }"></i></span>
+                  <span class="cat-share mono">{{ cat.share }}%</span>
+                  <b>{{ money(cat.total) }}</b>
+                </button>
+                <p v-if="!byCategory.length" class="empty-note">{{ catScope === 'month' ? 'Sem despesas neste mês.' : 'Sem despesas nos últimos 12 meses.' }}</p>
               </div>
             </section>
+
             <section class="section-block">
-              <div class="section-title"><div><span class="mono">POR CONTA PAGADORA</span><h2>Saída por banco</h2></div></div>
+              <div class="section-title"><div><span class="mono">POR CONTA PAGADORA · {{ reportMonthShort }}</span><h2>Saída por banco</h2></div></div>
               <div class="account-grid"><article v-for="acc in byAccount" :key="acc.name"><span class="mono">{{ acc.name.toUpperCase() }}</span><strong>{{ money(acc.total) }}</strong></article></div>
             </section>
           </template>
@@ -213,6 +261,33 @@
       </q-card>
     </q-dialog>
 
+    <q-dialog v-model="catModalOpen" :position="$q.screen.gt.sm ? 'standard' : 'bottom'" @hide="onCatModalHide">
+      <q-card class="cat-card">
+        <q-card-section class="editor-head">
+          <div>
+            <span class="mono">{{ catModal.month ? catModalMonthLabel : 'ÚLTIMOS 12 MESES' }}</span>
+            <h2><i class="cat-dot" :style="{ background: catColor(catModal.name) }"></i>{{ catModal.name }}</h2>
+          </div>
+          <q-btn round flat icon="close" aria-label="Fechar" v-close-popup />
+        </q-card-section>
+        <q-card-section class="cat-card__summary">
+          <div><span class="mono">TOTAL</span><strong>{{ money(sumBills(catModalBills)) }}</strong></div>
+          <div><span class="mono">DESPESAS</span><strong>{{ catModalBills.length }}</strong></div>
+          <div><span class="mono">PAGO</span><strong>{{ money(sumBills(catModalBills.filter((b) => b.status === 'paid'))) }}</strong></div>
+        </q-card-section>
+        <q-card-section class="cat-card__list">
+          <button v-for="bill in catModalBills" :key="bill.id" type="button" class="cat-bill" @click="openBillFromCat(bill)">
+            <span class="date-tile"><b>{{ day(bill.dueDate) }}</b><span>{{ month(bill.dueDate) }}</span></span>
+            <span class="cat-bill__main"><strong>{{ bill.title }}</strong><small>{{ bill.bankAccount }} · {{ bill.paymentMethod }}<template v-if="!catModal.month"> · {{ formatDate(bill.dueDate) }}</template></small></span>
+            <span :class="['status', `status--${bill.status}`]">{{ statusLabel(bill.status) }}</span>
+            <span class="cat-bill__value"><strong>{{ money(bill.amount) }}</strong><small v-if="bill.status === 'waiting_document'" class="forecast-note">previsão</small></span>
+          </button>
+          <p v-if="!catModalBills.length" class="empty-note">Nenhuma despesa deste tipo no período.</p>
+          <p v-if="catModalOutliers.length" class="cat-card__outliers">{{ catModalOutliers.length }} despesa{{ catModalOutliers.length === 1 ? '' : 's' }} deste tipo com valor fora do normal não {{ catModalOutliers.length === 1 ? 'entrou' : 'entraram' }} no total: <template v-for="(bill, i) in catModalOutliers" :key="bill.id"><button type="button" @click="openBillFromCat(bill)">{{ bill.title }} ({{ money(bill.amount) }})</button>{{ i !== catModalOutliers.length - 1 ? ', ' : '' }}</template>.</p>
+        </q-card-section>
+      </q-card>
+    </q-dialog>
+
     <q-dialog v-model="authOpen">
       <q-card class="auth-card">
         <template v-if="!user">
@@ -240,6 +315,7 @@ import { useBills } from './composables/useBills'
 import { useAuth } from './composables/useAuth'
 import { FREQUENCY_LABELS, useTemplates } from './composables/useTemplates'
 import { parseBoleto } from './utils/boleto'
+import { suggestCategory } from './utils/category'
 import { formatCurrencyInput, parseCurrencyInput } from './utils/currency'
 
 const $q = useQuasar()
@@ -306,7 +382,7 @@ const tplDraft = reactive(blankTemplate())
 const tplAmountText = ref('')
 const frequencyOptions = Object.entries(FREQUENCY_LABELS).map(([value, label]) => ({ value, label }))
 const frequencyLabel = (value) => FREQUENCY_LABELS[value] || value
-const categories = ['Moradia', 'Educação', 'Saúde', 'Comunicação', 'Assinaturas', 'Impostos', 'Outros']
+const categories = ['Moradia', 'Transporte', 'Educação', 'Saúde', 'Comunicação', 'Assinaturas', 'Impostos', 'Outros']
 const sourceOptions = ['Gmail', 'WhatsApp', 'DDA Nubank', 'Portal', 'Aplicativo', 'Outro']
 const paymentOptions = ['Boleto', 'Débito automático', 'Pix']
 const statusOptions = [{ label: 'Todos os status', value: 'all' }, { label: 'Aguardando documento', value: 'waiting_document' }, { label: 'Documento localizado', value: 'document_found' }, { label: 'Agendado', value: 'scheduled' }, { label: 'Pago', value: 'paid' }]
@@ -333,36 +409,110 @@ const dashMonthShort = computed(() => { const d = new Date(`${dashMonth.value}-0
 function shiftDashMonth(delta) { const [y, m] = dashMonth.value.split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 + delta, 1)); dashMonth.value = d.toISOString().slice(0, 7) }
 const todayLabel = computed(() => new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short', timeZone: 'UTC' }).format(new Date(`${new Date().toISOString().slice(0, 10)}T12:00:00Z`)).replace('.', '').toUpperCase())
 
+// ── Dashboard de gastos (view "Relatório") ──────────────────────────────
+// "Tipo" de despesa = campo `category`. Valores acima de OUTLIER_LIMIT são
+// tratados como leitura errada de boleto (mesmo limite da Edge Function
+// sync-boletos) e ficam fora dos gráficos, com aviso na tela.
+const OUTLIER_LIMIT = 100000
+const isOutlier = (bill) => Number(bill.amount || 0) > OUTLIER_LIMIT
+const catOf = (bill) => (bill.category || '').trim() || 'Outros'
+const chartBills = computed(() => sortedBills.value.filter((b) => !isOutlier(b)))
+const outlierBills = computed(() => sortedBills.value.filter(isOutlier))
+// Cor fixa por categoria (a cor segue o tipo, não a posição no ranking).
+const CATEGORY_SLOTS = { Moradia: 1, 'Educação': 2, 'Saúde': 3, 'Comunicação': 4, Assinaturas: 5, Impostos: 6, Transporte: 7, Outros: 8 }
+const catSlot = (name) => CATEGORY_SLOTS[name] || 9
+const catColor = (name) => `var(--cat-${catSlot(name)})`
+const byCatOrder = (a, b) => catSlot(a) - catSlot(b) || a.localeCompare(b)
+
+const monthIdxValue = (offset) => { const now = new Date(); return new Date(Date.UTC(now.getFullYear(), now.getMonth() + offset, 1)).toISOString().slice(0, 7) }
+const fmtMonth = (value, opts) => new Intl.DateTimeFormat('pt-BR', { ...opts, timeZone: 'UTC' }).format(new Date(`${value}-01T12:00:00Z`))
+// Janela de 12 meses: 10 meses atrás até o mês que vem (os modelos já geram o próximo mês).
+const windowMonths = computed(() => Array.from({ length: 12 }, (_, i) => monthIdxValue(i - 10)))
 const reportMonth = ref(new Date().toISOString().slice(0, 7))
-const monthOptions = computed(() => {
-  const out = []
-  const now = new Date()
-  for (const offset of [2, 1, 0, -1, -2, -3]) {
-    const d = new Date(Date.UTC(now.getFullYear(), now.getMonth() + offset, 1))
-    const value = d.toISOString().slice(0, 7)
-    out.push({ value, label: new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(d) })
-  }
-  return out
-})
-const monthBills = computed(() => sortedBills.value.filter((bill) => bill.dueDate.startsWith(reportMonth.value)))
-const monthTotal = computed(() => monthBills.value.reduce((sum, bill) => sum + Number(bill.amount || 0), 0))
-const monthPaid = computed(() => monthBills.value.filter((b) => b.status === 'paid').reduce((s, b) => s + Number(b.amount || 0), 0))
-const byCategory = computed(() => {
-  const map = {}
-  for (const bill of monthBills.value) map[bill.category] = (map[bill.category] || 0) + Number(bill.amount || 0)
-  const max = Math.max(...Object.values(map), 1)
-  return Object.entries(map).sort((a, b) => b[1] - a[1]).map(([name, total]) => ({ name, total, pct: Math.round((total / max) * 100) }))
-})
-const byAccount = computed(() => ['Nubank', 'CAIXA'].map((name) => ({ name, total: monthBills.value.filter((b) => b.bankAccount === name).reduce((s, b) => s + Number(b.amount || 0), 0) })))
+const monthOptions = computed(() => [...windowMonths.value].reverse().map((value) => ({ value, label: fmtMonth(value, { month: 'long', year: 'numeric' }) })))
+const reportMonthShort = computed(() => `${fmtMonth(reportMonth.value, { month: 'short' }).replace('.', '').toUpperCase()}/${reportMonth.value.slice(2, 4)}`)
+const monthBills = computed(() => chartBills.value.filter((bill) => monthKey(bill) === reportMonth.value))
+const monthTotal = computed(() => sumBills(monthBills.value))
+const monthPaid = computed(() => sumBills(monthBills.value.filter((b) => b.status === 'paid')))
+const CHART_HEIGHT = 180
 const monthlySeries = computed(() => {
-  const out = monthOptions.value.map(({ value, label }) => ({
-    value,
-    label: label.split(' ')[0].slice(0, 3).toUpperCase(),
-    total: sortedBills.value.filter((b) => b.dueDate.startsWith(value)).reduce((s, b) => s + Number(b.amount || 0), 0),
-  })).reverse()
+  const out = windowMonths.value.map((value) => {
+    const list = chartBills.value.filter((b) => monthKey(b) === value)
+    const byCat = {}
+    for (const b of list) byCat[catOf(b)] = (byCat[catOf(b)] || 0) + Number(b.amount || 0)
+    const [yy] = value.split('-')
+    return {
+      value,
+      label: fmtMonth(value, { month: 'short' }).replace('.', '').toUpperCase(),
+      year: yy.slice(2),
+      full: fmtMonth(value, { month: 'long', year: 'numeric' }),
+      total: sumBills(list),
+      byCat,
+      segments: Object.keys(byCat).filter((n) => byCat[n] > 0).sort(byCatOrder).map((name) => ({ name, total: byCat[name] })),
+    }
+  })
   const max = Math.max(...out.map((m) => m.total), 1)
-  return out.map((m) => ({ ...m, pct: Math.max(Math.round((m.total / max) * 100), m.total > 0 ? 4 : 0) }))
+  return out.map((m) => ({ ...m, height: m.total > 0 ? Math.max(Math.round((m.total / max) * CHART_HEIGHT), 4) : 0 }))
 })
+const chartCategories = computed(() => [...new Set(monthlySeries.value.flatMap((m) => m.segments.map((s) => s.name)))].sort(byCatOrder))
+const monthlyAverage = computed(() => {
+  const current = new Date().toISOString().slice(0, 7)
+  const past = monthlySeries.value.filter((m) => m.value <= current && m.total > 0)
+  return past.length ? past.reduce((s, m) => s + m.total, 0) / past.length : 0
+})
+
+const catScope = ref('month')
+const catScopeMonth = computed(() => (catScope.value === 'month' ? reportMonth.value : null))
+const billsInPeriod = (list, monthValue) => list.filter((b) => (monthValue ? monthKey(b) === monthValue : windowMonths.value.includes(monthKey(b))))
+const byCategory = computed(() => {
+  const list = billsInPeriod(chartBills.value, catScopeMonth.value)
+  const map = {}
+  for (const bill of list) {
+    const name = catOf(bill)
+    map[name] ||= { name, total: 0, count: 0 }
+    map[name].total += Number(bill.amount || 0)
+    map[name].count += 1
+  }
+  const rows = Object.values(map).sort((a, b) => b.total - a.total)
+  const max = Math.max(...rows.map((r) => r.total), 1)
+  const sum = rows.reduce((s, r) => s + r.total, 0)
+  return rows.map((r) => ({ ...r, pct: Math.round((r.total / max) * 100), share: sum ? Math.round((r.total / sum) * 100) : 0 }))
+})
+const byAccount = computed(() => ['Nubank', 'CAIXA'].map((name) => ({ name, total: sumBills(monthBills.value.filter((b) => b.bankAccount === name)) })))
+
+// Modal com as despesas de um tipo. Com mouse abre ao parar sobre o tipo
+// (pequeno atraso para não disparar ao só passar por cima); no toque, abre no toque.
+const hoverHint = computed(() => ($q.platform.has.touch && !$q.screen.gt.sm ? 'Toque num tipo do gráfico para ver as despesas dele.' : 'Passe o mouse (ou clique) num tipo do gráfico para ver as despesas dele.'))
+const catModalOpen = ref(false)
+const catModal = reactive({ name: '', month: null })
+let hoverTimer = null
+let suppressKey = null
+const catKey = (name, monthValue) => `${name}|${monthValue || ''}`
+function hoverCat(event, name, monthValue) {
+  if (event.pointerType !== 'mouse') return
+  const key = catKey(name, monthValue)
+  if (key === suppressKey) return
+  suppressKey = null
+  clearTimeout(hoverTimer)
+  hoverTimer = setTimeout(() => openCat(name, monthValue), 400)
+}
+function leaveCat(name, monthValue) {
+  clearTimeout(hoverTimer)
+  if (catKey(name, monthValue) === suppressKey) suppressKey = null
+}
+function openCat(name, monthValue) {
+  clearTimeout(hoverTimer)
+  catModal.name = name
+  catModal.month = monthValue || null
+  catModalOpen.value = true
+}
+// Ao fechar, o cursor costuma continuar sobre o mesmo tipo: não reabrir até sair dele.
+function onCatModalHide() { suppressKey = catKey(catModal.name, catModal.month) }
+const catModalAll = computed(() => billsInPeriod(sortedBills.value, catModal.month).filter((b) => catOf(b) === catModal.name))
+const catModalBills = computed(() => catModalAll.value.filter((b) => !isOutlier(b)))
+const catModalOutliers = computed(() => catModalAll.value.filter(isOutlier))
+const catModalMonthLabel = computed(() => (catModal.month ? fmtMonth(catModal.month, { month: 'long', year: 'numeric' }).toUpperCase() : ''))
+function openBillFromCat(bill) { catModalOpen.value = false; openEditor(bill) }
 const nubankBills = computed(() => sortedBills.value.filter((bill) => bill.bankAccount === 'Nubank' && bill.status !== 'paid'))
 const uvvBill = computed(() => sortedBills.value.find((bill) => bill.id === 'demo-uvv'))
 const filteredBills = computed(() => sortedBills.value.filter((bill) => {
@@ -450,6 +600,26 @@ function confirmRemoveTemplate() {
   })
 }
 
+// Despesa nova: sugere o tipo pelo nome (ex.: "Uber", "Posto Shell" → Transporte)
+// enquanto o usuário não escolheu outro tipo à mão.
+let draftCategoryAuto = null
+watch(() => draft.title, (title) => {
+  if (draft.id) return
+  const suggestion = suggestCategory(title)
+  if (suggestion && (draft.category === blankBill().category || draft.category === draftCategoryAuto)) {
+    draft.category = suggestion
+    draftCategoryAuto = suggestion
+  }
+})
+let tplCategoryAuto = null
+watch(() => tplDraft.title, (title) => {
+  if (tplDraft.id) return
+  const suggestion = suggestCategory(title)
+  if (suggestion && (tplDraft.category === blankTemplate().category || tplDraft.category === tplCategoryAuto)) {
+    tplDraft.category = suggestion
+    tplCategoryAuto = suggestion
+  }
+})
 watch(() => draft.barcode, (value, old) => {
   if (!value || value === old || !editorOpen.value) return
   const parsed = parseBoleto(value)
@@ -543,6 +713,7 @@ async function handleSession() {
   }
   authOpen.value = false
 }
+const moneyShort = (value) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', notation: 'compact', maximumFractionDigits: 1 }).format(value || 0)
 const money = (value) => value === null || value === '' ? 'a definir' : new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value || 0)
 const formatDate = (value) => value ? new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${value}T12:00:00Z`)) : '—'
 const day = (value) => value.slice(8, 10)
@@ -609,18 +780,60 @@ onMounted(() => {
 .auth-card { width: min(440px, 92vw); padding: 16px; }.google-btn { background: var(--ink); color: white; }.auth-divider { text-align: center; font-size: 9px; color: var(--muted); margin: 10px 0 2px; }
 .account-head { display: flex; gap: 16px; align-items: center; }.account-head .q-avatar { flex-shrink: 0; }.account-head img { object-fit: cover; }
 .report-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }.report-tiles article { background: var(--surface, rgba(255,255,255,.66)); border: 1px solid var(--line); border-radius: 15px; padding: 18px 20px; }.report-tiles .mono { font-size: 9px; color: var(--muted); }.report-tiles strong { display: block; font-size: clamp(20px, 2.6vw, 30px); letter-spacing: -.03em; margin: 8px 0 2px; }.report-tiles small { color: var(--muted); font-size: 10px; }
-.trend-chart { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; align-items: end; border-top: 1px solid var(--ink); padding-top: 18px; }
-.trend-col { display: flex; flex-direction: column; align-items: center; gap: 7px; border: 0; background: transparent; padding: 0; cursor: pointer; color: var(--text); }
-.trend-value { font-size: 9px; color: var(--muted); white-space: nowrap; }
-.trend-bar { display: flex; align-items: flex-end; justify-content: center; height: 120px; width: 100%; }
-.trend-bar i { display: block; width: min(34px, 60%); background: var(--muted); border-radius: 4px 4px 0 0; min-height: 0; transition: height .25s ease; }
-.trend-col.active .trend-bar i { background: var(--acid); box-shadow: inset 0 0 0 1px var(--ink); }
-.trend-col.active .trend-label { color: var(--text); font-weight: 700; }.trend-label { font-size: 9px; color: var(--muted); }
-.cat-list { border-top: 1px solid var(--ink); }
-.cat-row { display: grid; grid-template-columns: minmax(90px, 150px) 1fr auto; gap: 14px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
-.cat-row b { font-size: 12px; white-space: nowrap; }
-.cat-bar { display: block; height: 6px; background: var(--line); border-radius: 4px; overflow: hidden; }
-.cat-bar i { display: block; height: 100%; background: var(--muted); border-radius: 4px; }
+.report-tiles { grid-template-columns: repeat(4, 1fr); }
+.outlier-note { display: flex; gap: 12px; align-items: flex-start; border: 1px solid var(--peach); background: color-mix(in oklch, var(--peach) 16%, transparent); border-radius: 14px; padding: 14px 16px; margin-bottom: 18px; color: var(--text); }
+.outlier-note p { margin: 0; font-size: 12px; line-height: 1.55; }
+.outlier-note button, .cat-card__outliers button { border: 0; background: transparent; padding: 0; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+.spend-chart { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 6px; align-items: end; border-bottom: 1px solid var(--line); padding-top: 10px; min-height: 230px; }
+.spend-col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; cursor: pointer; border-radius: 8px 8px 0 0; padding: 4px 0 0; min-width: 0; }
+.spend-col.active { background: var(--interaction); }
+.spend-value { font-size: 9px; color: var(--muted); white-space: nowrap; }
+.spend-col.active .spend-value { color: var(--text); font-weight: 500; }
+.spend-stack { width: min(30px, 72%); display: flex; flex-direction: column-reverse; gap: 2px; }
+.spend-seg { display: block; min-height: 2px; flex-basis: 0; border: 0; padding: 0; cursor: pointer; transition: filter .15s ease, transform .15s ease; }
+.spend-seg:first-child { border-radius: 0; }
+.spend-seg:last-child { border-radius: 4px 4px 0 0; }
+.spend-seg:hover, .spend-seg:focus-visible { filter: brightness(1.12); outline: 2px solid var(--text); outline-offset: 1px; position: relative; z-index: 1; }
+.spend-label { border: 0; background: transparent; color: var(--muted); font-size: 9px; padding: 4px 0 8px; cursor: pointer; display: flex; flex-direction: column; align-items: center; line-height: 1.2; }
+.spend-label small { font-size: 8px; opacity: .7; }
+.spend-col.active .spend-label { color: var(--text); font-weight: 700; }
+.cat-legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 14px; font-size: 11px; color: var(--muted); }
+.cat-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.cat-legend i, .cat-name i, .cat-dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; }
+.chart-hint { font-size: 11px; color: var(--muted); margin: 10px 0 0; }
+.chart-table { margin-top: 10px; font-size: 11px; color: var(--muted); }
+.chart-table summary { cursor: pointer; width: fit-content; }
+.chart-table table { width: 100%; border-collapse: collapse; margin-top: 10px; color: var(--text); font-variant-numeric: tabular-nums; display: block; overflow-x: auto; }
+.chart-table th, .chart-table td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; font-weight: 400; }
+.chart-table th:first-child { text-align: left; }
+.chart-table thead th { color: var(--muted); font-size: 10px; }
+.scope-toggle { border: 1px solid var(--line); border-radius: 10px; }
+.cat-list { border-top: 1px solid var(--line); }
+.cat-row { width: 100%; display: grid; grid-template-columns: minmax(120px, 190px) 1fr 44px auto; gap: 14px; align-items: center; padding: 13px 6px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--text); font: inherit; font-size: 12px; text-align: left; cursor: pointer; border-radius: 8px; transition: background .15s ease; }
+.cat-row:hover, .cat-row:focus-visible { background: var(--interaction); outline: none; }
+.cat-name { display: flex; align-items: center; gap: 8px; font-weight: 600; min-width: 0; }
+.cat-name small { color: var(--muted); font-weight: 400; font-size: 10px; margin-left: 2px; white-space: nowrap; }
+.cat-share { color: var(--muted); font-size: 10px; text-align: right; }
+.cat-row b { font-size: 12px; white-space: nowrap; text-align: right; min-width: 96px; }
+.cat-bar { display: block; height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; }
+.cat-bar i { display: block; height: 100%; border-radius: 4px; }
+.cat-card { width: min(620px, 100vw); max-height: 86vh; display: flex; flex-direction: column; background: var(--surface); color: var(--text); }
+.cat-card .editor-head h2 { display: flex; align-items: center; gap: 10px; }
+.cat-dot { width: 14px; height: 14px; border-radius: 4px; }
+.cat-card__summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; border-bottom: 1px solid var(--line); }
+.cat-card__summary .mono { font-size: 9px; color: var(--muted); }
+.cat-card__summary strong { display: block; font-size: 18px; margin-top: 4px; letter-spacing: -.02em; }
+.cat-card__list { overflow: auto; padding-top: 4px; }
+.cat-bill { width: 100%; display: grid; grid-template-columns: 48px minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 10px 4px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; border-radius: 8px; }
+.cat-bill:hover, .cat-bill:focus-visible { background: var(--interaction); outline: none; }
+.cat-bill .date-tile { padding: 6px 4px; }
+.cat-bill .status { margin-top: 0; }
+.cat-bill__main { min-width: 0; }
+.cat-bill__main strong { display: block; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cat-bill__main small { color: var(--muted); font-size: 10px; }
+.cat-bill__value { text-align: right; white-space: nowrap; }
+.cat-bill__value strong { font-size: 14px; }
+.cat-card__outliers { font-size: 11px; color: var(--muted); margin: 12px 0 0; line-height: 1.5; }
 .empty-note { color: var(--muted); font-size: 12px; padding: 14px 0; }
 .account-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }.account-grid article { border: 1px solid var(--line); background: var(--surface, rgba(255,255,255,.55)); border-radius: 15px; padding: 18px 20px; }.account-grid .mono { font-size: 9px; color: var(--muted); }.account-grid strong { display: block; font-size: 22px; margin-top: 8px; }.auth-card .mono { color: var(--muted); font-size: 9px; }.auth-card h2 { margin: 7px 0; font-size: 28px; }.auth-card p { color: var(--muted); font-size: 12px; line-height: 1.6; }
 .reveal { animation: rise .55s both; }.reveal--2 { animation-delay: .08s; }.reveal--3 { animation-delay: .14s; }.reveal--4 { animation-delay: .2s; }@keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
@@ -718,18 +931,30 @@ onMounted(() => {
 .mobile-first-app .report-tiles,
 .mobile-first-app .month-tiles,
 .mobile-first-app .filters { display: grid; grid-template-columns: 1fr; gap: 12px; }
-.mobile-first-app .trend-value { display: none; }
-.mobile-first-app .trend-col.active .trend-value { display: block; }
+.mobile-first-app .spend-value { display: none; }
+.mobile-first-app .spend-col.active .spend-value { display: block; }
+.mobile-first-app .spend-chart { gap: 2px; }
+.mobile-first-app .cat-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'name value' 'bar share'; gap: 6px 12px; padding: 12px 4px; }
+.mobile-first-app .cat-row .cat-name { grid-area: name; }
+.mobile-first-app .cat-row b { grid-area: value; min-width: 0; }
+.mobile-first-app .cat-row .cat-bar { grid-area: bar; }
+.mobile-first-app .cat-row .cat-share { grid-area: share; }
+.mobile-first-app .report-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .mobile-first-app .month-nav { align-self: flex-start; margin-top: 10px; }
 @media (min-width: 640px) {
-  .mobile-first-app .report-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .mobile-first-app .spend-chart { gap: 6px; }
+  .mobile-first-app .cat-row { grid-template-columns: minmax(120px, 190px) 1fr 44px auto; grid-template-areas: none; gap: 14px; }
+  .mobile-first-app .cat-row > * { grid-area: auto; }
+  .mobile-first-app .cat-row b { min-width: 96px; }
+
   .mobile-first-app .month-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .mobile-first-app .month-tiles .tile-hero { grid-column: 1 / -1; }
-  .mobile-first-app .trend-value { display: block; }
+  .mobile-first-app .spend-value { display: block; }
 }
 @media (min-width: 1024px) {
   .mobile-first-app .month-tiles { grid-template-columns: 1.6fr 1fr 1fr 1fr; }
   .mobile-first-app .month-tiles .tile-hero { grid-column: auto; }
+  .mobile-first-app .report-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 .mobile-first-app .fund-card,
 .mobile-first-app .action-card,
@@ -863,6 +1088,23 @@ onMounted(() => {
   .mobile-first-app *,
   .mobile-first-app *::before,
   .mobile-first-app *::after { animation-duration: .01ms !important; animation-delay: 0ms !important; transition-duration: .01ms !important; }
+}
+
+/* Modal de despesas por tipo: o q-dialog é renderizado fora de .mobile-first-app. */
+.cat-card .date-tile { background: var(--surface-raised); border: 1px solid var(--line); color: var(--text); text-align: center; }
+.cat-card .date-tile b { font-size: 17px; display: block; line-height: 1; }
+.cat-card .date-tile span { font: 9px 'DM Mono', monospace; }
+.body--dark .cat-card .status { background: oklch(30% 0.015 157); color: oklch(91% 0.01 157); }
+.body--dark .cat-card .status--document_found { background: oklch(32% 0.07 135); }
+.body--dark .cat-card .status--scheduled { background: oklch(35% 0.055 230); }
+.body--dark .cat-card .status--paid { background: var(--acid); color: var(--ink); }
+.body--dark .cat-card .status--waiting_document { background: oklch(38% 0.085 52); }
+.body--dark .cat-card .editor-head { background: oklch(11% 0.018 157); color: var(--deep-text); }
+@media (max-width: 639px) {
+  .q-dialog .cat-card { width: 100vw; max-height: 88dvh; border-radius: 16px 16px 0 0 !important; }
+  .q-dialog .cat-card .editor-head { padding: 20px 16px 16px; }
+  .cat-card .cat-bill { grid-template-columns: 44px minmax(0, 1fr) auto; }
+  .cat-card .cat-bill .status { display: none; }
 }
 
 /* Theme layer: restrained brand color, semantic surfaces, and accessible contrast. */
