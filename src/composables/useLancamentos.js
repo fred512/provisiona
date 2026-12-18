@@ -10,7 +10,7 @@ const fromRow = (r) => ({
   valor: Number(r.valor), data: r.data, vencimento: r.vencimento, status: r.status,
   linhaDigitavel: r.linha_digitavel, pixCopiaCola: r.pix_copia_cola,
   descricao: r.descricao, beneficiario: r.beneficiario, categoriaId: r.categoria_id, categoriaTravada: r.categoria_travada,
-  periodo: r.periodo, pagamentoId: r.pagamento_id,
+  periodo: r.periodo, pagamentoId: r.pagamento_id, hash: r.hash,
 })
 
 export function useLancamentos() {

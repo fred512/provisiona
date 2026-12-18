@@ -277,7 +277,7 @@ async function syncBoletos() {
 }
 const search = ref('')
 const statusFilter = ref('all')
-const blankBill = () => ({ id: null, title: '', category: 'Moradia', amount: null, nominalAmount: null, dueDate: '', documentExpectedAt: '', discountUntil: '', payerName: '', sourceChannel: 'Gmail', sender: '', locatorHint: '', paymentMethod: 'Boleto', bankAccount: 'Nubank', status: 'waiting_document', barcode: '', recurring: true, templateId: null, period: null })
+const blankBill = () => ({ id: null, title: '', category: 'Moradia', amount: null, nominalAmount: null, dueDate: '', documentExpectedAt: '', discountUntil: '', payerName: '', sourceChannel: 'Gmail', sender: '', locatorHint: '', paymentMethod: 'Boleto', bankAccount: 'Nubank', status: 'waiting_document', barcode: '', recurring: true, templateId: null, period: null, paidLancamentoHash: null })
 const draft = reactive(blankBill())
 const amountText = ref('')
 const nominalAmountText = ref('')

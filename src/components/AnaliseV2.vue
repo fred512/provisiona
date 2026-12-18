@@ -3,10 +3,22 @@ import { computed, reactive, ref, watchEffect } from 'vue'
 import { useLancamentos } from '../composables/useLancamentos'
 import { useCategorias } from '../composables/useCategorias'
 import { useOrigens } from '../composables/useOrigens'
+import { useBills } from '../composables/useBills'
+import { useTemplates } from '../composables/useTemplates'
 
 const { lancamentos, reclassificar, aplicarCategoria } = useLancamentos()
 const { categorias, saveRegra, nomeCategoria, corCategoria } = useCategorias()
 const { origens } = useOrigens()
+const { bills } = useBills()
+const { templates } = useTemplates()
+
+// Débito que quitou uma conta cadastrada: mostra o título do modelo (ou da conta)
+// no lugar do texto do extrato. O vínculo é gravado pela conferência da ingest.
+const tituloPorHash = computed(() => {
+  const modelo = new Map(templates.value.map((t) => [t.id, t.title]))
+  return new Map(bills.value.filter((b) => b.paidLancamentoHash).map((b) => [b.paidLancamentoHash, modelo.get(b.templateId) || b.title]))
+})
+const tituloConta = (l) => (l.hash && tituloPorHash.value.get(l.hash)) || ''
 
 const money = (v) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v || 0)
 const mesLabel = (p) => p ? new Intl.DateTimeFormat('pt-BR', { month: 'short', year: '2-digit', timeZone: 'UTC' }).format(new Date(`${p}-01T12:00:00Z`)).replace('.', '') : ''
@@ -64,7 +76,7 @@ async function mudar(l, e) {
     const chave = (l.beneficiario || l.descricao || '').trim()
     if (!chave) return
     const texto = window.prompt(`Aplicar "${nomeCategoria(catId)}" também às parecidas e criar regra?\nEncurte o texto para pegar mais casos (ex.: "UBER") ou cancele:`, chave)
-    if (!texto || !texto.trim()) { aviso.value = `"${l.descricao}" → ${nomeCategoria(catId)}.`; return }
+    if (!texto || !texto.trim()) { aviso.value = `"${tituloConta(l) || l.descricao}" → ${nomeCategoria(catId)}.`; return }
     const padrao = escapeRe(texto.trim())
     await saveRegra({ padrao, categoriaId: catId, ordem: 0 })
     const re = new RegExp(padrao, 'i')
@@ -82,10 +94,13 @@ async function mudar(l, e) {
 const porBeneficiario = computed(() => {
   const map = {}
   for (const l of despesas.value) {
-    const key = ((l.beneficiario || l.descricao || '—').trim()) || '—'
-    map[key] = (map[key] || 0) + l.valor
+    const titulo = tituloConta(l)
+    const original = (l.beneficiario || l.descricao || '—').trim() || '—'
+    const g = (map[titulo || original] ??= { total: 0, originais: new Set() })
+    g.total += l.valor
+    if (titulo) g.originais.add(original)
   }
-  const arr = Object.entries(map).map(([nome, total]) => ({ nome, total })).sort((a, b) => b.total - a.total).slice(0, 8)
+  const arr = Object.entries(map).map(([nome, g]) => ({ nome, total: g.total, original: [...g.originais].join(' · ') })).sort((a, b) => b.total - a.total).slice(0, 8)
   const max = Math.max(...arr.map((x) => x.total), 1)
   return arr.map((x) => ({ ...x, bar: Math.round((x.total / max) * 100) }))
 })
@@ -127,9 +142,9 @@ const porBeneficiario = computed(() => {
         <div v-for="l in itensDaCategoria(c.id)" :key="l.id" class="lz">
           <span class="d">{{ fmtData(l.data) }}</span>
           <div class="desc">
-            <strong>{{ l.descricao }}</strong>
-            <small>{{ nomeOrigem(l.origemId) }}<template v-if="l.categoriaTravada"> · ajustada por você</template></small>
-            <select :value="l.categoriaId || ''" :aria-label="`Categoria de ${l.descricao}`" @change="mudar(l, $event)">
+            <strong>{{ tituloConta(l) || l.descricao }}</strong>
+            <small><template v-if="tituloConta(l)">{{ l.descricao }} · </template>{{ nomeOrigem(l.origemId) }}<template v-if="l.categoriaTravada"> · ajustada por você</template></small>
+            <select :value="l.categoriaId || ''" :aria-label="`Categoria de ${tituloConta(l) || l.descricao}`" @change="mudar(l, $event)">
               <option value="">— sem categoria —</option>
               <option v-for="cat in categorias" :key="cat.id" :value="cat.id">{{ cat.nome }}</option>
             </select>
@@ -145,9 +160,9 @@ const porBeneficiario = computed(() => {
       <div v-for="(l, i) in top5" :key="l.id" class="catrow" style="grid-template-columns:20px 1fr auto">
         <b style="font-family:var(--mono);color:var(--accent-text);font-size:12px">{{ i + 1 }}</b>
         <div style="min-width:0">
-          <div style="font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ l.descricao }}</div>
+          <div style="font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ tituloConta(l) || l.descricao }}</div>
           <span class="bar" style="margin-top:5px"><i :style="{ width: Math.round(l.valor / topMax * 100) + '%', '--cor': 'var(--accent)' }"></i></span>
-          <small style="color:var(--faint);font-size:10px">{{ fmtData(l.data) }}</small>
+          <small style="color:var(--faint);font-size:10px">{{ fmtData(l.data) }}<template v-if="tituloConta(l)"> · {{ l.descricao }}</template></small>
         </div>
         <span class="cash">{{ money(l.valor) }}</span>
       </div>
@@ -160,6 +175,7 @@ const porBeneficiario = computed(() => {
         <div style="min-width:0">
           <div style="font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ b.nome }}</div>
           <span class="bar" style="margin-top:5px"><i :style="{ width: b.bar + '%', '--cor': 'var(--blue)' }"></i></span>
+          <small v-if="b.original" style="color:var(--faint);font-size:10px">{{ b.original }}</small>
         </div>
         <span class="cash">{{ money(b.total) }}</span>
       </div>
