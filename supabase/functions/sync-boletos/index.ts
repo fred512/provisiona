@@ -321,10 +321,30 @@ function sameString(a: string, b: string) {
   return diff === 0
 }
 
+// JWT com role service_role do próprio projeto. A assinatura já foi conferida pelo
+// gateway (verify_jwt ligado, o padrão do deploy): não publique com --no-verify-jwt.
+// Necessário porque o SUPABASE_SERVICE_ROLE_KEY do runtime pode diferir da chave
+// legada guardada no vault que o cron envia.
+function isServiceRoleJwt(token: string): boolean {
+  const parts = token.split('.')
+  if (parts.length !== 3) return false
+  try {
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/')
+    const claims = JSON.parse(atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4)))
+    if (claims?.role !== 'service_role') return false
+    if (typeof claims.exp === 'number' && claims.exp * 1000 < Date.now()) return false
+    const ref = new URL(Deno.env.get('SUPABASE_URL') || 'http://x').hostname.split('.')[0]
+    return !claims.ref || claims.ref === ref
+  } catch {
+    return false
+  }
+}
+
 async function identifyCaller(req: Request, admin: any): Promise<Caller | null> {
   const token = bearerToken(req)
   if (!token) return null
   if (serviceKeys().some((k) => sameString(k, token))) return { kind: 'service' }
+  if (isServiceRoleJwt(token)) return { kind: 'service' }
   const { data, error } = await admin.auth.getUser(token)
   if (error || !data?.user?.id) return null
   return { kind: 'user', userId: data.user.id }
