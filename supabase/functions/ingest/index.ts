@@ -76,9 +76,8 @@ async function ingestMessage(
         const t = parseBradescoFatura(text, new Date().getUTCFullYear())
         if (t.length) {
           txs = t
-          const maxd = t.map((x) => x.txDate).sort().at(-1)!
-          const d = new Date(`${maxd}T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + 1)
-          period = d.toISOString().slice(0, 7)
+          // Competência = mês do fechamento (última compra da fatura), não o do vencimento.
+          period = t.map((x) => x.txDate).sort().at(-1)!.slice(0, 7)
         }
         const b = boletoFromText(text)
         if (b?.dueDate) { fatTotal = b.amount; fatDue = b.dueDate; fatRaw = b.raw; period = period || b.dueDate.slice(0, 7) }

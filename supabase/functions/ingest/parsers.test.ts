@@ -82,3 +82,13 @@ test('parseNubankFaturaPdf: transações, quebra de página, câmbio e pagamento
   assert.deepEqual(txs[0], { txDate: '2026-12-20', description: 'Dl*99 Ride', amount: 17.5 })
   assert.deepEqual(txs[2], { txDate: '2027-01-03', description: 'Openai *Chatgpt BRL 99.90 = USD 19.59', amount: 103.74 })
 })
+
+// "Fatura mensal" baixada do app Bradescard: o "Total da fatura" vem no topo,
+// antes da tabela de lançamentos. Texto sintético, no formato do unpdf.
+const FATURA_MENSAL = 'Fatura mensal Pág. 1/3 FULANO DE TAL AMAZON MASTERCARD PLATINUM 0000.00**.****.0000 Total da fatura R$ 150,40 Vencimento 25/11/2026 Resumo da fatura Saldo anterior R$ 50,00 (-) Créditos/Pagamentos R$ 50,00- (+) Compras/Débitos R$ 150,40 Data de Vencimento 25/11/2026 Fatura mensal Pág. 2/3 Data Descrição Valor R$ Nacionais em Reais (R$) FULANO DE TAL 0000.00**.****.0000 13/10 AMAZONMKTPLC*LOJAUM SAO PAULO BRA 40,00 20/10 UBER *TRIP SAO PAULO BRA 25,50 26/10 PAGAMENTO RECEBIDO - OBRIGADO 50,00 - 05/11 AMAZON MARKETPLACE SAO PAULO BRA 1.084,90 Lançamentos Total parcelado para as próximas faturas Próxima fatura R$ 0,00 Total para as próximas faturas R$ 0,00 Limites Compras R$ 6.000,00 R$ 150,40'
+
+test('parseBradescoFatura: Fatura mensal com total no topo', () => {
+  const txs = parseBradescoFatura(FATURA_MENSAL, 2026)
+  assert.deepEqual(txs.map((t) => [t.txDate, t.amount]), [['2026-10-13', 40], ['2026-10-20', 25.5], ['2026-11-05', 1084.9]])
+  assert.equal(txs[1].description, 'UBER *TRIP SAO PAULO BRA')
+})
