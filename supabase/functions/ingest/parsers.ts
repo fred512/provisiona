@@ -114,6 +114,18 @@ export function bradescoTotalFatura(text: string): number | null {
   return m ? brMoney(m[1]) : null
 }
 
+// "Vencimento 25/11/2026" → 2026-11-25 (quando a fatura não traz boleto legível).
+export function bradescoVencimento(text: string): string | null {
+  const m = text.match(/Vencimento\s+(\d{2})\/(\d{2})\/(\d{4})/i)
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : null
+}
+
+// "Total a pagar" do resumo. Antes dele o PDF traz outros "Total a pagar", das opções de parcelamento.
+export function nubankTotalFatura(text: string): number | null {
+  const m = text.match(/RESUMO DA FATURA ATUAL[^]*?Total a pagar\s+R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2})/)
+  return m ? brMoney(m[1]) : null
+}
+
 export function parseBradescoFatura(text0: string, faturaYear: number): RawTx[] {
   // O unpdf costuma juntar a fatura inteira numa linha só. Corta os totais do
   // fim e insere quebra antes de cada data de transação (DD/MM seguido de
