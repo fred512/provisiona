@@ -1,22 +1,15 @@
 /* Estilos da Análise e das fontes de leitura (v2), embutidos no layout clássico.
    Tudo fica dentro de .v2 para não mexer no resto do app. */
 .v2 {
-  --ink: #0d1411; --panel: #16201b; --panel-2: #1d2823; --stroke: #28352e;
-  --text: #e9efe8; --muted: #8a978f; --faint: #5c6a61;
-  --acid: #c7f04a; --peach: #f0a868; --danger: #e5674e; --good: #78d8a2; --violet: #b7a8ef; --blue: #7fb0e6;
-  --on-acid: #10200a; /* texto sobre acid/peach — dark nos dois temas */
+  /* Cores vêm de app.scss (claro e escuro); aqui só os apelidos da v2. */
+  --panel: var(--surface); --panel-2: var(--surface-raised); --stroke: var(--line); --faint: var(--muted);
+  --on-accent: var(--ink); --blue: #8fb4e8; --cor-mix: 100%;
   --mono: ui-monospace, "DM Mono", "SF Mono", Menlo, Consolas, monospace;
   --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  color-scheme: dark;
-  background: var(--ink); color: var(--text); font-family: var(--sans);
-  border-radius: 18px; padding: 8px 18px 22px;
+  color: var(--text); font-family: var(--sans);
 }
-body:not(.body--dark) .v2 {
-  --ink: #e4e7e2; --panel: #f2f4ef; --panel-2: #d6dbd1; --stroke: #c6cdc0;
-  --text: #16231d; --muted: #57645b; --faint: #8b988e;
-  --peach: #c9781f; --danger: #cf4e34; --good: #2f9e6b;
-  color-scheme: light;
-}
+/* No claro, as cores das categorias (pensadas para fundo escuro) escurecem para passar de 3:1. */
+body:not(.body--dark) .v2 { --cor-mix: 50%; }
 .v2 .head { padding: 12px 2px 16px; }
 .v2 .eyebrow { font-family: var(--mono); font-size: 10px; letter-spacing: .2em; color: var(--muted); text-transform: uppercase; }
 .v2 .head h2 { font-size: 24px; margin: 8px 0 0; letter-spacing: -.015em; }
@@ -38,8 +31,8 @@ body:not(.body--dark) .v2 {
 .v2 .row .t small { color: var(--muted); font-size: 11.5px; }
 .v2 .amt { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 15px; text-align: right; }
 .v2 .rowfoot { grid-column: 1/-1; display: flex; justify-content: space-between; align-items: center; margin-top: 12px; padding-top: 11px; border-top: 1px dashed var(--stroke); }
-.v2 .copy { font-family: var(--mono); font-size: 11px; color: var(--on-acid); background: var(--acid); border: 0; border-radius: 999px; padding: 7px 13px; cursor: pointer; font-weight: 600; }
-.v2 .copy.ghost { background: transparent; color: var(--acid); border: 1px solid color-mix(in srgb, var(--acid) 45%, transparent); }
+.v2 .copy { font-family: var(--mono); font-size: 11px; color: var(--on-accent); background: var(--accent); border: 0; border-radius: 999px; padding: 7px 13px; cursor: pointer; font-weight: 600; }
+.v2 .copy.ghost { background: transparent; color: var(--accent-text); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); }
 .v2 .copy:disabled { opacity: .4; cursor: default; }
 
 .v2 .split { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 4px 0 12px; }
@@ -49,18 +42,18 @@ body:not(.body--dark) .v2 {
 .v2 .val.pos { color: var(--good); } .v2 .val.neg { color: var(--peach); }
 .v2 .catrow { display: grid; grid-template-columns: 108px 1fr auto; align-items: center; gap: 10px; padding: 9px 2px; }
 .v2 .catrow span { font-size: 13px; } .v2 .catrow .cash { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 12.5px; color: var(--muted); }
-.v2 .bar { height: 9px; border-radius: 6px; background: var(--panel-2); overflow: hidden; }
-.v2 .bar i { display: block; height: 100%; border-radius: 6px; }
+.v2 .bar { height: 9px; border-radius: 6px; background: var(--track); overflow: hidden; }
+.v2 .bar i { display: block; height: 100%; border-radius: 6px; background: color-mix(in srgb, var(--cor) var(--cor-mix), #002941); }
 
-.v2 .sticky-head { position: sticky; top: 0; z-index: 10; background: var(--ink); margin: 0 -18px; padding: 8px 18px; border-bottom: 1px solid var(--stroke); }
+.v2 .sticky-head { position: sticky; top: 0; z-index: 10; background: var(--canvas); padding: 8px 0; border-bottom: 1px solid var(--stroke); }
 .v2 .lz-resumo { display: flex; gap: 16px; font-family: var(--mono); }
 .v2 .lz-resumo span { display: flex; flex-direction: column; gap: 1px; }
 .v2 .lz-resumo i { font-size: 9px; color: var(--muted); letter-spacing: .06em; text-transform: uppercase; font-style: normal; }
 .v2 .lz-resumo b { font-size: 13px; font-variant-numeric: tabular-nums; }
 .v2 .lz-resumo .neg { color: var(--peach); } .v2 .lz-resumo .pos { color: var(--good); } .v2 .lz-resumo .mut { color: var(--muted); }
-.v2 .filters { display: flex; gap: 7px; overflow-x: auto; padding: 2px 0 12px; }
+.v2 section .filters { display: flex; gap: 7px; overflow-x: auto; padding: 2px 0 12px; }
 .v2 .chip { font-family: var(--mono); font-size: 11px; color: var(--muted); background: var(--panel); border: 1px solid var(--stroke); border-radius: 999px; padding: 6px 11px; white-space: nowrap; cursor: pointer; }
-.v2 .chip.on { color: var(--on-acid); background: var(--acid); border-color: var(--acid); }
+.v2 .chip.on { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
 .v2 .lz { display: grid; grid-template-columns: auto 1fr auto; gap: 11px; align-items: center; padding: 12px 4px; border-bottom: 1px solid var(--stroke); }
 .v2 .lz .d { font-family: var(--mono); font-size: 11px; color: var(--muted); width: 40px; }
 .v2 .lz .desc strong { font-size: 13.5px; font-weight: 500; display: block; }
@@ -81,7 +74,7 @@ body:not(.body--dark) .v2 {
 .v2 .field label { font-family: var(--mono); font-size: 10px; letter-spacing: .1em; color: var(--muted); text-transform: uppercase; }
 .v2 .lz select { padding: 4px 6px; font-size: 12px; }
 .v2 .btn { font-family: var(--mono); font-size: 12px; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--stroke); background: transparent; color: var(--text); cursor: pointer; }
-.v2 .btn.primary { background: var(--acid); color: var(--on-acid); border-color: var(--acid); font-weight: 700; }
+.v2 .btn.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 700; }
 .v2 .empty { color: var(--muted); font-size: 13px; padding: 24px 4px; text-align: center; }
 .v2 input, .v2 select { background: var(--panel); border: 1px solid var(--stroke); border-radius: 10px; padding: 9px 11px; color: var(--text); font-size: 14px; font-family: var(--sans); }
 .v2 .catbtn { width: 100%; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 8px; }

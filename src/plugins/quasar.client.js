@@ -49,7 +49,7 @@ export default defineNuxtPlugin((nuxtApp) => {
     directives: { ClosePopup },
     plugins: { Dialog, LocalStorage, Notify },
     config: {
-      brand: { primary: '#d8ff55', secondary: '#f1bd8a', dark: '#17251f' },
+      brand: { primary: '#c8892f', secondary: '#cfe8e1', dark: '#002941' },
     },
   })
 })

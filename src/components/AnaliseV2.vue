@@ -107,7 +107,7 @@ const porBeneficiario = computed(() => {
       <input v-model="filtro.de" type="date" style="flex:1"><input v-model="filtro.ate" type="date" style="flex:1">
     </div>
 
-    <div class="split" style="grid-template-columns:1fr 1fr 1fr">
+    <div class="split" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr))">
       <div class="card"><div class="lab">Despesa</div><div class="val neg" style="font-size:15px">{{ money(despesa) }}</div></div>
       <div class="card"><div class="lab">Receita</div><div class="val pos" style="font-size:15px">{{ money(receita) }}</div></div>
       <div class="card"><div class="lab">Saldo</div><div class="val" :class="saldo >= 0 ? 'pos' : 'neg'" style="font-size:15px">{{ money(saldo) }}</div></div>
@@ -119,11 +119,11 @@ const porBeneficiario = computed(() => {
     <template v-for="c in porCategoria" :key="c.id || 'sem'">
       <button type="button" class="catrow catbtn" :aria-expanded="aberta === c.id" @click="alternar(c.id)">
         <span>{{ aberta === c.id ? '▾' : '▸' }} {{ c.nome }}</span>
-        <span class="bar"><i :style="{ width: c.bar + '%', background: c.cor }"></i></span>
+        <span class="bar"><i :style="{ width: c.bar + '%', '--cor': c.cor }"></i></span>
         <span class="cash">{{ money(c.total) }} · {{ c.pct }}%</span>
       </button>
       <div v-if="aberta === c.id" class="catdet">
-        <p v-if="aviso" class="subline" role="status" style="color:var(--acid)">{{ aviso }}</p>
+        <p v-if="aviso" class="subline" role="status" style="color:var(--accent-text)">{{ aviso }}</p>
         <div v-for="l in itensDaCategoria(c.id)" :key="l.id" class="lz">
           <span class="d">{{ fmtData(l.data) }}</span>
           <div class="desc">
@@ -143,10 +143,10 @@ const porBeneficiario = computed(() => {
     <template v-if="top5.length">
       <div class="eyebrow" style="margin:22px 0 8px">Top 5 maiores despesas</div>
       <div v-for="(l, i) in top5" :key="l.id" class="catrow" style="grid-template-columns:20px 1fr auto">
-        <b style="font-family:var(--mono);color:var(--acid);font-size:12px">{{ i + 1 }}</b>
+        <b style="font-family:var(--mono);color:var(--accent-text);font-size:12px">{{ i + 1 }}</b>
         <div style="min-width:0">
           <div style="font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ l.descricao }}</div>
-          <span class="bar" style="margin-top:5px"><i :style="{ width: Math.round(l.valor / topMax * 100) + '%', background: 'var(--peach)' }"></i></span>
+          <span class="bar" style="margin-top:5px"><i :style="{ width: Math.round(l.valor / topMax * 100) + '%', '--cor': 'var(--accent)' }"></i></span>
           <small style="color:var(--faint);font-size:10px">{{ fmtData(l.data) }}</small>
         </div>
         <span class="cash">{{ money(l.valor) }}</span>
@@ -156,10 +156,10 @@ const porBeneficiario = computed(() => {
     <template v-if="porBeneficiario.length">
       <div class="eyebrow" style="margin:22px 0 8px">Top beneficiários</div>
       <div v-for="(b, i) in porBeneficiario" :key="b.nome" class="catrow" style="grid-template-columns:20px 1fr auto">
-        <b style="font-family:var(--mono);color:var(--acid);font-size:12px">{{ i + 1 }}</b>
+        <b style="font-family:var(--mono);color:var(--accent-text);font-size:12px">{{ i + 1 }}</b>
         <div style="min-width:0">
           <div style="font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ b.nome }}</div>
-          <span class="bar" style="margin-top:5px"><i :style="{ width: b.bar + '%', background: 'var(--blue)' }"></i></span>
+          <span class="bar" style="margin-top:5px"><i :style="{ width: b.bar + '%', '--cor': 'var(--blue)' }"></i></span>
         </div>
         <span class="cash">{{ money(b.total) }}</span>
       </div>
