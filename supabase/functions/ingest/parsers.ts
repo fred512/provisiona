@@ -34,8 +34,9 @@ export function parseNubankCsv(csv: string): RawTx[] {
     if (!line.trim()) continue
     const cols = splitCsvLine(line)
     const amount = brMoney(cols[ai])
-    if (!Number.isFinite(amount) || amount <= 0) continue // ignora estorno/crédito
-    out.push({ txDate: cols[di].trim(), description: cols[ti].trim(), amount })
+    const description = cols[ti].trim()
+    if (!Number.isFinite(amount) || !amount || (amount < 0 && /^Pagamento\b/i.test(description))) continue
+    out.push({ txDate: cols[di].trim(), description, amount }) // estorno entra negativo
   }
   return out
 }
@@ -143,10 +144,12 @@ export function parseBradescoFatura(text0: string, faturaYear: number): RawTx[] 
     const monies = rest.match(MONEY)
     if (!monies) continue
     const valueStr = monies[monies.length - 1]
-    const amount = brMoney(valueStr)
-    if (amount <= 0) continue // pagamento/crédito
-    const desc = rest.slice(0, rest.lastIndexOf(valueStr)).replace(/\s+/g, ' ').trim()
-    if (/SALDO ANTERIOR|PAGAMENTO RECEBIDO/i.test(desc)) continue
+    const at = rest.lastIndexOf(valueStr)
+    // Crédito vem com "-" antes (Lançamentos) ou depois do valor (Fatura mensal).
+    const credito = valueStr.startsWith('-') || /^\s*-/.test(rest.slice(at + valueStr.length))
+    const amount = credito ? -Math.abs(brMoney(valueStr)) : brMoney(valueStr)
+    const desc = rest.slice(0, at).replace(/\s+/g, ' ').trim()
+    if (!amount || /SALDO ANTERIOR|PAGAMENTO RECEBIDO/i.test(desc)) continue
     out.push({ txDate: `${faturaYear}-${mm}-${dd}`, description: desc, amount })
   }
   return out
@@ -154,8 +157,8 @@ export function parseBradescoFatura(text0: string, faturaYear: number): RawTx[] 
 
 // ---------- Nubank: fatura do cartão em PDF (anexo "Nubank_AAAA-MM-DD.pdf") ----------
 // O unpdf junta tudo numa linha: "15 SET •••• 5840 Dl*99 Ride R$ 17,50 16 SET ...".
-// Lê a partir de "TRANSAÇÕES DE", tira as quebras de página e ignora pagamentos e
-// créditos (valor com sinal "−"). O ano sai do vencimento (dez → jan vira ano anterior).
+// Lê a partir de "TRANSAÇÕES DE", tira as quebras de página e ignora pagamentos.
+// Estorno (valor com sinal "−") entra negativo, para a soma bater com o total da fatura. O ano sai do vencimento (dez → jan vira ano anterior).
 const NU_MES: Record<string, number> = { JAN: 1, FEV: 2, MAR: 3, ABR: 4, MAI: 5, JUN: 6, JUL: 7, AGO: 8, SET: 9, OUT: 10, NOV: 11, DEZ: 12 }
 export function parseNubankFaturaPdf(text0: string, dueYear: number, dueMonth: number): RawTx[] {
   const start = text0.search(/TRANSAÇÕES DE \d{2} [A-Z]{3} A \d{2} [A-Z]{3}/)
@@ -169,10 +172,10 @@ export function parseNubankFaturaPdf(text0: string, dueYear: number, dueMonth: n
   const out: RawTx[] = []
   for (const m of text.matchAll(re)) {
     const [, dd, mon, desc, neg, val] = m
-    if (neg || /^Pagamento em\b/i.test(desc)) continue
+    if (/^Pagamento em\b/i.test(desc) || (neg && /^Pagamento\b/i.test(desc))) continue
     const mes = NU_MES[mon]
     const ano = mes > dueMonth ? dueYear - 1 : dueYear
-    out.push({ txDate: `${ano}-${String(mes).padStart(2, '0')}-${dd}`, description: desc.trim(), amount: brMoney(val) })
+    out.push({ txDate: `${ano}-${String(mes).padStart(2, '0')}-${dd}`, description: desc.trim(), amount: neg ? -brMoney(val) : brMoney(val) })
   }
   return out
 }

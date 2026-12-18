@@ -78,9 +78,19 @@ test('parseNubankFaturaPdf: transações, quebra de página, câmbio e pagamento
     '7 de 8 FULANO FATURA 22 JAN 2027 EMISSÃO E ENVIO 15 JAN 2027 TRANSAÇÕES DE 15 DEZ A 15 JAN ' +
     '03 JAN •••• 5840 Openai *Chatgpt BRL 99.90 = USD 19.59 Conversão: USD 1 = R$ 5,29 R$ 103,74 05 JAN Pagamento em 05 JAN −R$ 50,00 10 JAN Estorno −R$ 3,00'
   const txs = parseNubankFaturaPdf(txt, 2027, 1)
-  assert.equal(txs.length, 3)
+  assert.equal(txs.length, 4) // o pagamento fica fora
+  assert.deepEqual(txs[3], { txDate: '2027-01-10', description: 'Estorno', amount: -3 })
   assert.deepEqual(txs[0], { txDate: '2026-12-20', description: 'Dl*99 Ride', amount: 17.5 })
   assert.deepEqual(txs[2], { txDate: '2027-01-03', description: 'Openai *Chatgpt BRL 99.90 = USD 19.59', amount: 103.74 })
+})
+
+test('estorno entra negativo no CSV do Nubank e no Bradescard; pagamento não', () => {
+  const csv = 'date,title,amount\n2026-06-14,Loja,"100,00"\n2026-06-15,Estorno de Loja,"-40,00"\n2026-06-16,Pagamento recebido,"-500,00"'
+  assert.deepEqual(parseNubankCsv(csv).map((t) => t.amount), [100, -40])
+  const mensal = FATURA_MENSAL.replace('05/11 AMAZON', '28/10 ESTORNO LOJA 10,00 - 05/11 AMAZON')
+  assert.deepEqual(parseBradescoFatura(mensal, 2026).map((t) => t.amount), [40, 25.5, -10, 1084.9])
+  const antigo = REAL_ONE_LINE.replace('21/05 Amazon', '22/05 ESTORNO LOJA SA -15,00 21/05 Amazon')
+  assert.equal(sum(parseBradescoFatura(antigo, 2026)), 532.75)
 })
 
 // "Fatura mensal" baixada do app Bradescard: o "Total da fatura" vem no topo,

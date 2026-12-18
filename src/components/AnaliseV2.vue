@@ -56,7 +56,7 @@ const porCategoria = computed(() => {
   const total = despesa.value || 1
   const max = Math.max(...Object.values(map), 1)
   return Object.entries(map)
-    .map(([id, v]) => ({ id, nome: id ? nomeCategoria(id) : 'Sem categoria', cor: corCategoria(id), total: v, pct: Math.round((v / total) * 100), bar: Math.round((v / max) * 100) }))
+    .map(([id, v]) => ({ id, nome: id ? nomeCategoria(id) : 'Sem categoria', cor: corCategoria(id), total: v, pct: Math.round((v / total) * 100), bar: Math.max(0, Math.round((v / max) * 100)) }))
     .sort((a, b) => b.total - a.total)
 })
 

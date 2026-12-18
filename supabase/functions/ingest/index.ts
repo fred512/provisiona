@@ -115,7 +115,8 @@ async function ingestMessage(
       seen.add(hash)
       rows.push({
         user_id: userId, origem_id: o.id, conta_id: o.conta_id, pagamento_id: pagamentoId,
-        kind: 'detalhe', sentido: 'saida', natureza: 'despesa',
+        // Estorno: despesa com valor negativo, para abater do total e da categoria.
+        kind: 'detalhe', sentido: t.amount < 0 ? 'entrada' : 'saida', natureza: 'despesa',
         valor: t.amount, data: t.txDate, descricao: t.description,
         categoria_id: resolveCategoria(t.description, regras) || o.categoria_default,
         periodo: period, hash,
