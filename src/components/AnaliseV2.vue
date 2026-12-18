@@ -1,10 +1,12 @@
 <script setup>
-import { computed, reactive, watchEffect } from 'vue'
+import { computed, reactive, ref, watchEffect } from 'vue'
 import { useLancamentos } from '../composables/useLancamentos'
 import { useCategorias } from '../composables/useCategorias'
+import { useOrigens } from '../composables/useOrigens'
 
-const { lancamentos } = useLancamentos()
-const { nomeCategoria, corCategoria } = useCategorias()
+const { lancamentos, reclassificar, aplicarCategoria } = useLancamentos()
+const { categorias, saveRegra, nomeCategoria, corCategoria } = useCategorias()
+const { origens } = useOrigens()
 
 const money = (v) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v || 0)
 const mesLabel = (p) => p ? new Intl.DateTimeFormat('pt-BR', { month: 'short', year: '2-digit', timeZone: 'UTC' }).format(new Date(`${p}-01T12:00:00Z`)).replace('.', '') : ''
@@ -33,16 +35,48 @@ const saldo = computed(() => receita.value - despesa.value)
 
 const porCategoria = computed(() => {
   const map = {}
-  for (const l of despesas.value) map[l.categoriaId] = (map[l.categoriaId] || 0) + l.valor
+  for (const l of despesas.value) map[l.categoriaId || ''] = (map[l.categoriaId || ''] || 0) + l.valor
   const total = despesa.value || 1
   const max = Math.max(...Object.values(map), 1)
   return Object.entries(map)
-    .map(([id, v]) => ({ id, nome: nomeCategoria(id), cor: corCategoria(id), total: v, pct: Math.round((v / total) * 100), bar: Math.round((v / max) * 100) }))
+    .map(([id, v]) => ({ id, nome: id ? nomeCategoria(id) : 'Sem categoria', cor: corCategoria(id), total: v, pct: Math.round((v / total) * 100), bar: Math.round((v / max) * 100) }))
     .sort((a, b) => b.total - a.total)
 })
 
 const top5 = computed(() => [...despesas.value].sort((a, b) => b.valor - a.valor).slice(0, 5))
 const topMax = computed(() => Math.max(...top5.value.map((l) => l.valor), 1))
+
+// Detalhe de uma categoria: lista as despesas dela no filtro atual, maiores primeiro,
+// com seletor para reclassificar (trava a categoria) e opção de criar regra.
+const aberta = ref(null)
+const aviso = ref('')
+const alternar = (id) => { aberta.value = aberta.value === id ? null : id; aviso.value = '' }
+const itensDaCategoria = (id) => despesas.value.filter((l) => (l.categoriaId || '') === id).sort((a, b) => b.valor - a.valor)
+const nomeOrigem = (id) => origens.value.find((o) => o.id === id)?.nome || ''
+const escapeRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+async function mudar(l, e) {
+  const catId = e.target.value || null
+  aviso.value = ''
+  try {
+    await reclassificar(l.id, catId)
+    if (!catId) return
+    const chave = (l.beneficiario || l.descricao || '').trim()
+    if (!chave) return
+    const texto = window.prompt(`Aplicar "${nomeCategoria(catId)}" também às parecidas e criar regra?\nEncurte o texto para pegar mais casos (ex.: "UBER") ou cancele:`, chave)
+    if (!texto || !texto.trim()) { aviso.value = `"${l.descricao}" → ${nomeCategoria(catId)}.`; return }
+    const padrao = escapeRe(texto.trim())
+    await saveRegra({ padrao, categoriaId: catId, ordem: 0 })
+    const re = new RegExp(padrao, 'i')
+    const ids = lancamentos.value
+      .filter((x) => x.id !== l.id && !x.categoriaTravada && x.categoriaId !== catId && re.test(`${x.descricao || ''} ${x.beneficiario || ''}`))
+      .map((x) => x.id)
+    await aplicarCategoria(ids, catId)
+    aviso.value = `Regra criada: "${texto.trim()}" → ${nomeCategoria(catId)}. ${ids.length} parecida${ids.length === 1 ? '' : 's'} também mudou${ids.length === 1 ? '' : 'aram'}.`
+  } catch (err) {
+    aviso.value = `Não deu para salvar: ${err.message}`
+  }
+}
 
 // Com quem/onde mais gasta (beneficiário do extrato; lojista da fatura no fallback).
 const porBeneficiario = computed(() => {
@@ -81,11 +115,29 @@ const porBeneficiario = computed(() => {
     <div class="subline" style="margin:-2px 0 18px">{{ doPeriodo.length }} lançamentos no período</div>
 
     <div class="eyebrow" style="margin-bottom:6px">Despesa por categoria</div>
-    <div v-for="c in porCategoria" :key="c.id || 'sem'" class="catrow">
-      <span>{{ c.nome }}</span>
-      <span class="bar"><i :style="{ width: c.bar + '%', background: c.cor }"></i></span>
-      <span class="cash">{{ money(c.total) }} · {{ c.pct }}%</span>
-    </div>
+    <p class="subline" style="margin:-2px 0 6px">Toque numa categoria para ver e reclassificar as despesas dela.</p>
+    <template v-for="c in porCategoria" :key="c.id || 'sem'">
+      <button type="button" class="catrow catbtn" :aria-expanded="aberta === c.id" @click="alternar(c.id)">
+        <span>{{ aberta === c.id ? '▾' : '▸' }} {{ c.nome }}</span>
+        <span class="bar"><i :style="{ width: c.bar + '%', background: c.cor }"></i></span>
+        <span class="cash">{{ money(c.total) }} · {{ c.pct }}%</span>
+      </button>
+      <div v-if="aberta === c.id" class="catdet">
+        <p v-if="aviso" class="subline" role="status" style="color:var(--acid)">{{ aviso }}</p>
+        <div v-for="l in itensDaCategoria(c.id)" :key="l.id" class="lz">
+          <span class="d">{{ fmtData(l.data) }}</span>
+          <div class="desc">
+            <strong>{{ l.descricao }}</strong>
+            <small>{{ nomeOrigem(l.origemId) }}<template v-if="l.categoriaTravada"> · ajustada por você</template></small>
+            <select :value="l.categoriaId || ''" :aria-label="`Categoria de ${l.descricao}`" @change="mudar(l, $event)">
+              <option value="">— sem categoria —</option>
+              <option v-for="cat in categorias" :key="cat.id" :value="cat.id">{{ cat.nome }}</option>
+            </select>
+          </div>
+          <span class="v">{{ money(l.valor) }}</span>
+        </div>
+      </div>
+    </template>
     <p v-if="!porCategoria.length" class="empty">Sem despesas no período.</p>
 
     <template v-if="top5.length">
