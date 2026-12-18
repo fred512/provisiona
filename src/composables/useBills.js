@@ -71,14 +71,22 @@ export function useBills() {
     return history[0]?.amount ?? null
   }
 
+  // Desconto recorrente (ex.: UVV, 10% até o dia 1º): repete o da última ocorrência que tinha.
+  function lastDiscount(templateId) {
+    return bills.value
+      .filter((b) => b.templateId === templateId && b.discountUntil && Number(b.nominalAmount) > Number(b.amount))
+      .sort((a, b) => (b.period || '').localeCompare(a.period || ''))[0] || null
+  }
+
   const occurrenceFromTemplate = (tpl, period) => {
     const forecast = tpl.nominalAmount ?? lastKnownAmount(tpl.id)
+    const disc = lastDiscount(tpl.id)
     return {
       id: crypto.randomUUID(), templateId: tpl.id, period,
       title: tpl.title, category: tpl.category,
-      amount: forecast, nominalAmount: forecast,
+      amount: disc ? disc.amount : forecast, nominalAmount: disc ? disc.nominalAmount : forecast,
       dueDate: dueDateForPeriod(period, tpl.dueDay),
-      documentExpectedAt: '', discountUntil: '',
+      documentExpectedAt: '', discountUntil: disc ? dueDateForPeriod(period, Number(disc.discountUntil.slice(8, 10))) : '',
       payerName: tpl.payerName, sourceChannel: tpl.sourceChannel, sender: tpl.sender,
       locatorHint: tpl.locatorHint, paymentMethod: tpl.paymentMethod, bankAccount: tpl.bankAccount,
       status: 'waiting_document', barcode: '', recurring: true,
