@@ -10,7 +10,12 @@ import { txHash } from './match.ts'
 async function upsertPagamento(supabase: any, row: any): Promise<string | null> {
   const { data: ex } = await supabase.from('lancamentos').select('id')
     .eq('user_id', row.user_id).eq('linha_digitavel', row.linha_digitavel).maybeSingle()
-  if (ex) { await supabase.from('lancamentos').update(row).eq('id', ex.id); return ex.id }
+  if (ex) {
+    // Releitura não desfaz o "paguei": status só é definido na criação.
+    const { status: _status, ...rest } = row
+    await supabase.from('lancamentos').update(rest).eq('id', ex.id)
+    return ex.id
+  }
   const { data: ins } = await supabase.from('lancamentos').insert(row).select('id').maybeSingle()
   return ins?.id ?? null
 }
@@ -21,6 +26,9 @@ async function ingestMessage(
   const msg = await gmail(`messages/${messageId}?format=full`, token)
   const acc: Parts = { bodies: [], pdfs: [], csvs: [] }
   walkParts(msg.payload, acc)
+  // Documento recebido depois do vencimento (fatura antiga reenviada) entra como pago.
+  const recebidoEm = new Date(Number(msg.internalDate) || Date.now()).toISOString().slice(0, 10)
+  const statusInicial = (venc: string) => (venc < recebidoEm ? 'pago' : 'pendente')
 
   // ---------- boleto: 1 pagamento ----------
   if (o.tipo === 'boleto') {
@@ -38,7 +46,7 @@ async function ingestMessage(
       user_id: userId, origem_id: o.id, conta_id: o.conta_id,
       kind: 'pagamento', sentido: 'saida', natureza: o.natureza_default || 'despesa',
       valor: found.amount ?? 0, data: found.dueDate, vencimento: found.dueDate,
-      status: 'pendente', linha_digitavel: found.raw,
+      status: statusInicial(found.dueDate), linha_digitavel: found.raw,
       descricao: o.nome, categoria_id: o.categoria_default, periodo,
     })
     details.push(`${o.nome} ${periodo}: ${found.amount ?? '—'}`)
@@ -91,7 +99,7 @@ async function ingestMessage(
       pagamentoId = await upsertPagamento(supabase, {
         user_id: userId, origem_id: o.id, conta_id: o.conta_id,
         kind: 'pagamento', sentido: 'saida', natureza: 'apenas_pagamento',
-        valor: fatTotal ?? 0, data: fatDue, vencimento: fatDue, status: 'pendente',
+        valor: fatTotal ?? 0, data: fatDue, vencimento: fatDue, status: statusInicial(fatDue),
         linha_digitavel: fatRaw, descricao: `${o.nome} (fatura)`, periodo: period,
       })
     }
