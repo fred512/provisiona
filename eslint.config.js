@@ -20,4 +20,9 @@ export default [
       },
     },
   },
+  {
+    // Páginas Nuxt têm nome de arquivo como nome de componente (single-word ok).
+    files: ['src/pages/**/*.vue'],
+    rules: { 'vue/multi-word-component-names': 'off' },
+  },
 ]

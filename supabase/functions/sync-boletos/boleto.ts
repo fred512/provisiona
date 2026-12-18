@@ -123,7 +123,7 @@ export function parseBoleto(input: string, now = Date.now()): ParsedBoleto | nul
 // ---------- Extração de candidatos e datas de um texto ----------
 export function candidateLines(text: string): string[] {
   const out = new Set<string>()
-  const runs = [...(text.match(/\d[\d.\s]{40,90}\d/g) || []), ...(text.match(/\d{44,60}/g) || [])]
+  const runs = [...(text.match(/\d[\d.\s\-/]{40,90}\d/g) || []), ...(text.match(/\d{44,60}/g) || [])]
   for (const m of runs) {
     const d = m.replace(/\D/g, '')
     // A extração de PDF às vezes gruda um dígito vizinho na linha digitável;
