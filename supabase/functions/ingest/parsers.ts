@@ -110,7 +110,11 @@ export function parseBradescoFatura(text0: string, faturaYear: number): RawTx[] 
   // O unpdf costuma juntar a fatura inteira numa linha só. Corta os totais do
   // fim e insere quebra antes de cada data de transação (DD/MM seguido de
   // espaço — não casa a data do cabeçalho "21/07/2026", que vem seguida de "/").
-  const cut = text0.replace(/\bTotal\s+(para|da\s+Fatura)\b[\s\S]*$/i, '')
+  // Na "Fatura mensal" (PDF baixado do app) o "Total da fatura" vem no topo: começa
+  // na tabela "Data Descrição Valor" e corta no bloco de parcelados/totais depois dela.
+  const head = text0.search(/Data\s+Descri[çc][ãa]o\s+Valor/i)
+  const body = head >= 0 ? text0.slice(head) : text0
+  const cut = body.replace(/\b(Total\s+(para|da\s+Fatura)|Lan[çc]amentos\s+Total\s+parcelado)\b[\s\S]*$/i, '')
   const text = cut.replace(/(\d{2}\/\d{2})(?=\s)/g, '\n$1')
 
   const records: string[] = []
