@@ -197,9 +197,12 @@ async function reclassificar(supabase: any, userId: string, regras: Regra[]) {
 // Marca como pagas as contas (bills) quitadas por débito no extrato de conta.
 async function conciliarContas(supabase: any, userId: string) {
   const ate = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10)
-  const { data: bills } = await supabase.from('bills').select('id, title, amount, due_date')
-    .eq('user_id', userId).neq('status', 'paid').lte('due_date', ate).not('amount', 'is', null)
+  const { data: bills } = await supabase.from('bills').select('id, title, amount, due_date, payment_method, template_id')
+    .eq('user_id', userId).neq('status', 'paid').lte('due_date', ate)
   if (!bills?.length) return []
+  // Conta sem valor (ex.: Pix da van, sem documento): usa o valor nominal do modelo.
+  const { data: tpls } = await supabase.from('recurring_templates').select('id, nominal_amount').eq('user_id', userId)
+  const nominal = new Map((tpls || []).map((t: any) => [t.id, t.nominal_amount]))
   const { data: extratos } = await supabase.from('origens').select('id').eq('user_id', userId).eq('tipo', 'extrato_conta')
   const ids = (extratos || []).map((o: any) => o.id)
   if (!ids.length) return []
@@ -208,7 +211,10 @@ async function conciliarContas(supabase: any, userId: string) {
   const { data: usados } = await supabase.from('bills').select('paid_lancamento_hash')
     .eq('user_id', userId).not('paid_lancamento_hash', 'is', null)
   const feitas = conciliar(
-    bills.map((b: any) => ({ id: b.id, amount: b.amount === null ? null : Number(b.amount), due_date: b.due_date })),
+    bills.map((b: any) => {
+      const v = b.amount ?? nominal.get(b.template_id) ?? null
+      return { id: b.id, amount: v === null ? null : Number(v), due_date: b.due_date, payment_method: b.payment_method }
+    }),
     (debitos || []).map((d: any) => ({ ...d, valor: Number(d.valor) })),
     new Set((usados || []).map((u: any) => u.paid_lancamento_hash)),
   )
