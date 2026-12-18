@@ -26,7 +26,8 @@ export function useLancamentos() {
   }
 
   async function reclassificar(id, categoriaId) {
-    await supabase.from('lancamentos').update({ categoria_id: categoriaId, categoria_travada: true }).eq('id', id)
+    const { error } = await supabase.from('lancamentos').update({ categoria_id: categoriaId, categoria_travada: true }).eq('id', id)
+    if (error) throw error
     const i = lancamentos.value.findIndex((l) => l.id === id)
     if (i >= 0) lancamentos.value[i] = { ...lancamentos.value[i], categoriaId, categoriaTravada: true }
   }

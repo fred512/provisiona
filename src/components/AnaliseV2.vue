@@ -1,5 +1,7 @@
 <script setup>
 import { computed, reactive, ref, watchEffect } from 'vue'
+import { useQuasar } from 'quasar'
+import { descricaoGenerica } from '../utils/extrato'
 import { useLancamentos } from '../composables/useLancamentos'
 import { useCategorias } from '../composables/useCategorias'
 import { useOrigens } from '../composables/useOrigens'
@@ -61,22 +63,26 @@ const topMax = computed(() => Math.max(...top5.value.map((l) => l.valor), 1))
 // Detalhe de uma categoria: lista as despesas dela no filtro atual, maiores primeiro,
 // com seletor para reclassificar (trava a categoria) e opção de criar regra.
 const aberta = ref(null)
-const aviso = ref('')
-const alternar = (id) => { aberta.value = aberta.value === id ? null : id; aviso.value = '' }
+const $q = useQuasar()
+const avisar = (message) => $q.notify({ color: 'dark', message, timeout: 6000 })
+const alternar = (id) => { aberta.value = aberta.value === id ? null : id }
 const itensDaCategoria = (id) => despesas.value.filter((l) => (l.categoriaId || '') === id).sort((a, b) => b.valor - a.valor)
 const nomeOrigem = (id) => origens.value.find((o) => o.id === id)?.nome || ''
 const escapeRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 async function mudar(l, e) {
   const catId = e.target.value || null
-  aviso.value = ''
+  const nome = tituloConta(l) || l.descricao
+  const soEsta = (motivo) => avisar(`"${nome}" → ${nomeCategoria(catId)}. ${motivo}`)
   try {
     await reclassificar(l.id, catId)
     if (!catId) return
     const chave = (l.beneficiario || l.descricao || '').trim()
-    if (!chave) return
+    if (tituloConta(l)) return soEsta('Mudou só este pagamento, porque ele está ligado a uma conta cadastrada.')
+    if (descricaoGenerica(chave)) return soEsta(`Mudou só esta despesa: "${chave}" não diz quem recebeu, e uma regra pegaria outras sem relação.`)
     const texto = window.prompt(`Aplicar "${nomeCategoria(catId)}" também às parecidas e criar regra?\nEncurte o texto para pegar mais casos (ex.: "UBER") ou cancele:`, chave)
-    if (!texto || !texto.trim()) { aviso.value = `"${tituloConta(l) || l.descricao}" → ${nomeCategoria(catId)}.`; return }
+    if (!texto || !texto.trim()) return soEsta('Mudou só esta despesa.')
+    if (descricaoGenerica(texto)) return soEsta(`Regra não criada: "${texto.trim()}" é genérico e pegaria despesas sem relação.`)
     const padrao = escapeRe(texto.trim())
     await saveRegra({ padrao, categoriaId: catId, ordem: 0 })
     const re = new RegExp(padrao, 'i')
@@ -84,9 +90,9 @@ async function mudar(l, e) {
       .filter((x) => x.id !== l.id && !x.categoriaTravada && x.categoriaId !== catId && re.test(`${x.descricao || ''} ${x.beneficiario || ''}`))
       .map((x) => x.id)
     await aplicarCategoria(ids, catId)
-    aviso.value = `Regra criada: "${texto.trim()}" → ${nomeCategoria(catId)}. ${ids.length} parecida${ids.length === 1 ? '' : 's'} também mudou${ids.length === 1 ? '' : 'aram'}.`
+    avisar(`Regra criada: "${texto.trim()}" → ${nomeCategoria(catId)}. ${ids.length === 1 ? '1 parecida também mudou' : `${ids.length} parecidas também mudaram`}.`)
   } catch (err) {
-    aviso.value = `Não deu para salvar: ${err.message}`
+    avisar(`Não deu para salvar: ${err.message}`)
   }
 }
 
@@ -138,7 +144,6 @@ const porBeneficiario = computed(() => {
         <span class="cash">{{ money(c.total) }} · {{ c.pct }}%</span>
       </button>
       <div v-if="aberta === c.id" class="catdet">
-        <p v-if="aviso" class="subline" role="status" style="color:var(--accent-text)">{{ aviso }}</p>
         <div v-for="l in itensDaCategoria(c.id)" :key="l.id" class="lz">
           <span class="d">{{ fmtData(l.data) }}</span>
           <div class="desc">
