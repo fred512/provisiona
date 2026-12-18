@@ -122,6 +122,15 @@ async function ingestMessage(
         periodo: period, hash,
       })
     }
+    // A releitura recria os itens: mantém a categoria que o usuário ajustou à mão.
+    const { data: travados, error: erroTravados } = await supabase.from('lancamentos').select('hash, categoria_id')
+      .eq('user_id', userId).eq('origem_id', o.id).eq('periodo', period).eq('kind', 'detalhe').eq('categoria_travada', true)
+    if (erroTravados) throw erroTravados
+    const ajustes = new Map((travados || []).map((t: any) => [t.hash, t.categoria_id]))
+    for (const r of rows) {
+      r.categoria_travada = ajustes.has(r.hash)
+      if (r.categoria_travada) r.categoria_id = ajustes.get(r.hash)
+    }
     await supabase.from('lancamentos').delete()
       .eq('user_id', userId).eq('origem_id', o.id).eq('periodo', period).eq('kind', 'detalhe')
     if (rows.length) await supabase.from('lancamentos').insert(rows)
