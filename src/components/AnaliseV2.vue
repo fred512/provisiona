@@ -2,6 +2,7 @@
 import { computed, reactive, ref, watchEffect } from 'vue'
 import { useQuasar } from 'quasar'
 import { descricaoGenerica } from '../utils/extrato'
+import { pagamentosDeFaturaLida } from '../utils/faturas'
 import { useLancamentos } from '../composables/useLancamentos'
 import { useCategorias } from '../composables/useCategorias'
 import { useOrigens } from '../composables/useOrigens'
@@ -42,7 +43,9 @@ const doPeriodo = computed(() => {
 })
 
 const soma = (list) => list.reduce((s, l) => s + l.valor, 0)
-const despesas = computed(() => doPeriodo.value.filter((l) => l.natureza === 'despesa'))
+const faturasPagas = computed(() => pagamentosDeFaturaLida(lancamentos.value, origens.value))
+const despesas = computed(() => doPeriodo.value.filter((l) => l.natureza === 'despesa' && !faturasPagas.value.has(l.id)))
+const foraDoTotal = computed(() => soma(doPeriodo.value.filter((l) => faturasPagas.value.has(l.id))))
 const despesa = computed(() => soma(despesas.value))
 const receita = computed(() => soma(doPeriodo.value.filter((l) => l.natureza === 'receita')))
 const saldo = computed(() => receita.value - despesa.value)
@@ -133,7 +136,7 @@ const porBeneficiario = computed(() => {
       <div class="card"><div class="lab">Receita</div><div class="val pos" style="font-size:15px">{{ money(receita) }}</div></div>
       <div class="card"><div class="lab">Saldo</div><div class="val" :class="saldo >= 0 ? 'pos' : 'neg'" style="font-size:15px">{{ money(saldo) }}</div></div>
     </div>
-    <div class="subline" style="margin:-2px 0 18px">{{ doPeriodo.length }} lançamentos no período</div>
+    <div class="subline" style="margin:-2px 0 18px">{{ doPeriodo.length }} lançamentos no período<template v-if="foraDoTotal">. Fora do total: {{ money(foraDoTotal) }} em pagamentos de fatura, porque as compras do cartão já estão somadas.</template></div>
 
     <div class="eyebrow" style="margin-bottom:6px">Despesa por categoria</div>
     <p class="subline" style="margin:-2px 0 6px">Toque numa categoria para ver e reclassificar as despesas dela.</p>
