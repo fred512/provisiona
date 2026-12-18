@@ -2,7 +2,7 @@
 // Este texto é o dump real (message 19f86f2b3c8413a2).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { bradescoTotalFatura, parseBradescoFatura, parseCaixaExtrato, parseNubankCsv, parseNubankFaturaPdf, parseNubankExtrato, type RawTx } from './parsers.ts'
+import { bradescoTotalFatura, bradescoVencimento, nubankTotalFatura, parseBradescoFatura, parseCaixaExtrato, parseNubankCsv, parseNubankFaturaPdf, parseNubankExtrato, type RawTx } from './parsers.ts'
 
 const REAL_ONE_LINE = 'XXXX.XXXX.XXXX.7011 Aplicativo Bradesco Cartões Data: 21/07/2026 - 20:11 Situação do Extrato: FECHADO CARLOS F M BORGES - AMAZON MASTERCARD PLATINUM Data Histórico Moeda de origem US$ Cotação US$ R$ - SALDO ANTERIOR 485,10 10/06 AMAZONMKTPLC*FREITASEF SA 75,72 08/06 Amazon Kindle Unltd SA 24,90 01/06 DROGARIAS PACHECO SA VI 109,58 01/06 DROGASIL1231 VI 162,97 01/06 ALLE MULTIFRANQUIAS EN VI 21,90 27/05 AMAZONMKTPLC*BAGGIOCOF SA 25,90 26/05 AMAZON BR SA 31,98 26/05 AMAZON BR SA 51,80 25/05 PAGAMENTO RECEBIDO - OBRI -485,10 21/05 Amazon Prime Canais SA 16,90 14/05 AMAZON BR SA 26,10 . Total para CARLOS F M BORGES . . . R$ 547,75 . Total da Fatura em Real . . . R$ 547,75'
 
@@ -78,9 +78,19 @@ test('parseNubankFaturaPdf: transações, quebra de página, câmbio e pagamento
     '7 de 8 FULANO FATURA 22 JAN 2027 EMISSÃO E ENVIO 15 JAN 2027 TRANSAÇÕES DE 15 DEZ A 15 JAN ' +
     '03 JAN •••• 5840 Openai *Chatgpt BRL 99.90 = USD 19.59 Conversão: USD 1 = R$ 5,29 R$ 103,74 05 JAN Pagamento em 05 JAN −R$ 50,00 10 JAN Estorno −R$ 3,00'
   const txs = parseNubankFaturaPdf(txt, 2027, 1)
-  assert.equal(txs.length, 3)
+  assert.equal(txs.length, 4) // o pagamento fica fora
+  assert.deepEqual(txs[3], { txDate: '2027-01-10', description: 'Estorno', amount: -3 })
   assert.deepEqual(txs[0], { txDate: '2026-12-20', description: 'Dl*99 Ride', amount: 17.5 })
   assert.deepEqual(txs[2], { txDate: '2027-01-03', description: 'Openai *Chatgpt BRL 99.90 = USD 19.59', amount: 103.74 })
+})
+
+test('estorno entra negativo no CSV do Nubank e no Bradescard; pagamento não', () => {
+  const csv = 'date,title,amount\n2026-06-14,Loja,"100,00"\n2026-06-15,Estorno de Loja,"-40,00"\n2026-06-16,Pagamento recebido,"-500,00"'
+  assert.deepEqual(parseNubankCsv(csv).map((t) => t.amount), [100, -40])
+  const mensal = FATURA_MENSAL.replace('05/11 AMAZON', '28/10 ESTORNO LOJA 10,00 - 05/11 AMAZON')
+  assert.deepEqual(parseBradescoFatura(mensal, 2026).map((t) => t.amount), [40, 25.5, -10, 1084.9])
+  const antigo = REAL_ONE_LINE.replace('21/05 Amazon', '22/05 ESTORNO LOJA SA -15,00 21/05 Amazon')
+  assert.equal(sum(parseBradescoFatura(antigo, 2026)), 532.75)
 })
 
 // "Fatura mensal" baixada do app Bradescard: o "Total da fatura" vem no topo,
@@ -97,4 +107,7 @@ test('bradescoTotalFatura: total da Fatura mensal', () => {
   assert.equal(bradescoTotalFatura(FATURA_MENSAL), 150.4)
   assert.equal(bradescoTotalFatura('Total da fatura R$ 1.234,56 Vencimento'), 1234.56)
   assert.equal(bradescoTotalFatura('sem total aqui'), null)
+  assert.equal(bradescoVencimento(FATURA_MENSAL), '2026-11-25')
+  assert.equal(nubankTotalFatura('Total a pagar R$ 99,00 RESUMO DA FATURA ATUAL Fatura anterior R$ 10,00 Total a pagar R$ 4.302,79 Pagamento'), 4302.79)
+  assert.equal(nubankTotalFatura('Total a pagar R$ 99,00'), null)
 })

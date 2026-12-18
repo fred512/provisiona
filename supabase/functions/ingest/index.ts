@@ -2,7 +2,7 @@ import { createClient } from 'jsr:@supabase/supabase-js@2'
 import { b64urlToBytes, bytesToText, gmail, googleAccessToken, type Parts, pdfText, subjectQuery, walkParts } from './gmail.ts'
 import { boletoFromText } from './boleto.ts'
 import { conciliar } from './conciliar.ts'
-import { bradescoTotalFatura, type ExtratoTx, parseBradescoFatura, parseCaixaExtrato, parseNubankCsv, parseNubankExtrato, parseNubankFaturaPdf, type RawTx } from './parsers.ts'
+import { bradescoTotalFatura, bradescoVencimento, type ExtratoTx, nubankTotalFatura, parseBradescoFatura, parseCaixaExtrato, parseNubankCsv, parseNubankExtrato, parseNubankFaturaPdf, type RawTx } from './parsers.ts'
 import { type Regra, resolveCategoria } from './categorize.ts'
 import { txHash } from './match.ts'
 
@@ -19,6 +19,27 @@ async function upsertPagamento(supabase: any, row: any): Promise<string | null> 
   }
   const { data: ins } = await supabase.from('lancamentos').insert(row).select('id').maybeSingle()
   return ins?.id ?? null
+}
+
+// Fatura lida: a conta do cartão daquele mês deixa a previsão e passa a ter o valor e o
+// vencimento reais. Conta já paga não muda.
+// ponytail: acha o modelo pelo nome do emissor; vincular origem ao modelo se houver dois cartões do mesmo.
+async function atualizarContaCartao(supabase: any, userId: string, o: any, total: number, venc: string, details: string[]) {
+  const emissor = String(o.parser).startsWith('nubank') ? /nubank/i : /amazon|bradesc/i
+  const { data: tpls, error } = await supabase.from('recurring_templates').select('id, title').eq('user_id', userId).eq('is_card', true)
+  if (error) throw error
+  const ids = (tpls || []).filter((t: any) => emissor.test(t.title)).map((t: any) => t.id)
+  if (ids.length !== 1) return
+  const { data: conta, error: erroConta } = await supabase.from('bills').select('id, title, status, amount, due_date')
+    .eq('user_id', userId).eq('template_id', ids[0]).eq('period', venc.slice(0, 7)).neq('status', 'paid').maybeSingle()
+  if (erroConta) throw erroConta
+  if (!conta || (Number(conta.amount) === total && conta.due_date === venc && conta.status !== 'waiting_document')) return
+  const { error: erroUpdate } = await supabase.from('bills').update({
+    amount: total, nominal_amount: total, due_date: venc,
+    status: conta.status === 'waiting_document' ? 'document_found' : conta.status,
+  }).eq('id', conta.id).neq('status', 'paid')
+  if (erroUpdate) throw erroUpdate
+  details.push(`${conta.title} ${venc}: conta atualizada para ${total}`)
 }
 
 async function ingestMessage(
@@ -74,8 +95,11 @@ async function ingestMessage(
         if (!mm) continue
         const att = await gmail(`messages/${messageId}/attachments/${pdf.attachmentId}`, token)
         if (!att.data) continue
-        txs = parseNubankFaturaPdf(await pdfText(b64urlToBytes(att.data)), Number(mm[1]), Number(mm[2]))
+        const text = await pdfText(b64urlToBytes(att.data))
+        txs = parseNubankFaturaPdf(text, Number(mm[1]), Number(mm[2]))
         period = `${mm[1]}-${mm[2]}`
+        fatTotal = nubankTotalFatura(text)
+        fatDue = (pdf.name || '').match(/(\d{4}-\d{2}-\d{2})\.pdf$/)![1]
       }
     } else { // bradesco_pdf
       for (const pdf of acc.pdfs) {
@@ -90,6 +114,7 @@ async function ingestMessage(
         }
         const b = boletoFromText(text)
         if (b?.dueDate) { fatTotal = b.amount ?? bradescoTotalFatura(text); fatDue = b.dueDate; fatRaw = b.raw; period = period || b.dueDate.slice(0, 7) }
+        else if (t.length) { fatTotal = bradescoTotalFatura(text); fatDue = bradescoVencimento(text) }
       }
     }
     if (!period || !txs.length) return 0
@@ -105,6 +130,8 @@ async function ingestMessage(
       })
     }
 
+    if (fatTotal && fatDue) await atualizarContaCartao(supabase, userId, o, fatTotal, fatDue, details)
+
     // detalhes: dedup por hash em JS, replace-by-(origem,período), insert
     const seen = new Set<string>()
     const rows: any[] = []
@@ -115,11 +142,21 @@ async function ingestMessage(
       seen.add(hash)
       rows.push({
         user_id: userId, origem_id: o.id, conta_id: o.conta_id, pagamento_id: pagamentoId,
-        kind: 'detalhe', sentido: 'saida', natureza: 'despesa',
+        // Estorno: despesa com valor negativo, para abater do total e da categoria.
+        kind: 'detalhe', sentido: t.amount < 0 ? 'entrada' : 'saida', natureza: 'despesa',
         valor: t.amount, data: t.txDate, descricao: t.description,
         categoria_id: resolveCategoria(t.description, regras) || o.categoria_default,
         periodo: period, hash,
       })
+    }
+    // A releitura recria os itens: mantém a categoria que o usuário ajustou à mão.
+    const { data: travados, error: erroTravados } = await supabase.from('lancamentos').select('hash, categoria_id')
+      .eq('user_id', userId).eq('origem_id', o.id).eq('periodo', period).eq('kind', 'detalhe').eq('categoria_travada', true)
+    if (erroTravados) throw erroTravados
+    const ajustes = new Map((travados || []).map((t: any) => [t.hash, t.categoria_id]))
+    for (const r of rows) {
+      r.categoria_travada = ajustes.has(r.hash)
+      if (r.categoria_travada) r.categoria_id = ajustes.get(r.hash)
     }
     await supabase.from('lancamentos').delete()
       .eq('user_id', userId).eq('origem_id', o.id).eq('periodo', period).eq('kind', 'detalhe')

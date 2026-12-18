@@ -1,35 +1,58 @@
 @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap');
 
+/* Paleta "recife", regra 60-30-10. Claro: menta no fundo, azul no apoio.
+   Escuro: o inverso. Ocre (--accent) só nos destaques, com texto --ink por cima:
+   branco sobre ele dá 2,97:1 e não passa no AA. Ocre como TEXTO use --accent-text. */
 :root {
   color-scheme: light;
-  --ink: oklch(25% 0.025 157);
-  --paper: oklch(96% 0.008 145);
-  --acid: oklch(93% 0.205 119);
-  --peach: oklch(80% 0.105 63);
-  --canvas: oklch(97.5% 0.006 145);
-  --surface: oklch(100% 0 0);
-  --surface-raised: oklch(94.5% 0.012 145);
-  --text: oklch(25% 0.025 157);
-  --muted: oklch(47% 0.018 157);
-  --line: oklch(84% 0.012 157);
-  --interaction: oklch(94% 0.014 145);
-  --deep-text: oklch(98% 0.006 145);
+  --ink: #002941;            /* azul fixo: texto sobre o destaque */
+  --accent: #c8892f;
+  --accent-text: #7a4a0c;
+  --canvas: #cfe8e1;
+  --paper: #e6f4f0;
+  --surface: #e6f4f0;
+  --surface-raised: #bcdcd4;
+  --text: #002941;
+  --muted: #2f5266;
+  --line: #7fa9a6;
+  --interaction: #bcdcd4;
+  --track: #e6f4f0;
+  --danger: #a32a1c;
+  --good: #0b5f45;
+  --peach: #7a4a0c;
+  /* moldura (topo e menu): azul nos dois temas */
+  --chrome: #002941;
+  --on-chrome: #cfe8e1;
+  --on-chrome-muted: #9cc0c4;
+  --chrome-hover: #134b69;
+  /* blocos de ênfase: a cor dos 30% de cada tema */
+  --emph: #002941;
+  --on-emph: #cfe8e1;
+  --on-emph-muted: #9cc0c4;
+  --emph-track: #134b69;
+  --deep-text: var(--on-chrome);
 }
 
 body.body--dark {
   color-scheme: dark;
-  --ink: oklch(17% 0.024 157);
-  --paper: oklch(19% 0.022 157);
-  --acid: oklch(88% 0.17 119);
-  --peach: oklch(67% 0.105 58);
-  --canvas: oklch(13.5% 0.018 157);
-  --surface: oklch(18% 0.021 157);
-  --surface-raised: oklch(23% 0.024 157);
-  --text: oklch(93% 0.009 145);
-  --muted: oklch(74% 0.014 157);
-  --line: oklch(31% 0.022 157);
-  --interaction: oklch(22% 0.024 157);
-  --deep-text: oklch(96% 0.008 145);
+  --accent-text: #e5ac58;
+  --peach: #e5ac58;
+  --canvas: #002941;
+  --paper: #0a3a56;
+  --surface: #0a3a56;
+  --surface-raised: #134b69;
+  --text: #cfe8e1;
+  --muted: #9cc0c4;
+  --line: #2f6480;
+  --interaction: #134b69;
+  --track: #001d30;
+  --danger: #ff9d8e;
+  --good: #7fddb4;
+  --chrome: #001d30;
+  --emph: #cfe8e1;
+  --on-emph: #002941;
+  --on-emph-muted: #2f5266;
+  --emph-track: #002941;
 }
 
 * { box-sizing: border-box; }
@@ -57,3 +80,19 @@ body.body--dark {
   --cat-1: #338ced; --cat-2: #e76624; --cat-3: #00a888; --cat-4: #d28e05;
   --cat-5: #e24d8b; --cat-6: #0aac23; --cat-7: #9887ef; --cat-8: #eb6263; --cat-9: #a89d90;
 }
+
+/* Componentes do Quasar (inclui os diálogos, que ficam fora de .mobile-first-app). */
+body .q-card,
+body .q-menu { background: var(--surface); color: var(--text); }
+body .q-field--focused .q-field__label,
+body .q-field--focused .q-field__control { color: var(--text) !important; }
+body .q-field__label,
+body .q-field__marginal,
+body .q-field__bottom { color: var(--muted); }
+body .q-field__native,
+body .q-field__input { color: var(--text); }
+body .q-field--outlined .q-field__control::before { border-color: var(--line); }
+body .text-negative { color: var(--danger) !important; }
+body .bg-dark { color: #cfe8e1 !important; }
+body.body--dark .bg-dark { background: #cfe8e1 !important; color: #002941 !important; }
+body.body--dark .text-dark { color: #cfe8e1 !important; }

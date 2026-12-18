@@ -171,4 +171,6 @@ const fromRow = (row) => ({
   payerName: row.payer_name, sourceChannel: row.source_channel, sender: row.sender,
   locatorHint: row.locator_hint, paymentMethod: row.payment_method, bankAccount: row.bank_account,
   status: row.status, barcode: row.barcode || '', recurring: row.recurring,
+  // Só leitura: quem grava é a conferência da ingest (por isso não está em toRow).
+  paidLancamentoHash: row.paid_lancamento_hash || null,
 })

@@ -22,7 +22,7 @@ export default defineNuxtConfig({
       title: 'Provisiona — contas em dia',
       meta: [
         { name: 'description', content: 'Boletos, provisões e alertas em um só lugar.' },
-        { name: 'theme-color', content: '#17251f' },
+        { name: 'theme-color', content: '#002941' },
         { name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' },
       ],
       link: [
@@ -40,8 +40,8 @@ export default defineNuxtConfig({
       description: 'Boletos, provisões e alertas em um só lugar.',
       display: 'standalone',
       orientation: 'portrait-primary',
-      background_color: '#101a15',
-      theme_color: '#17251f',
+      background_color: '#002941',
+      theme_color: '#002941',
       lang: 'pt-BR',
       categories: ['finance', 'productivity'],
       icons: [
