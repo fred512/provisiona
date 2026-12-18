@@ -1,6 +1,7 @@
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 import { b64urlToBytes, bytesToText, gmail, googleAccessToken, type Parts, pdfText, subjectQuery, walkParts } from './gmail.ts'
 import { boletoFromText } from './boleto.ts'
+import { conciliar } from './conciliar.ts'
 import { bradescoTotalFatura, type ExtratoTx, parseBradescoFatura, parseCaixaExtrato, parseNubankCsv, parseNubankExtrato, parseNubankFaturaPdf, type RawTx } from './parsers.ts'
 import { type Regra, resolveCategoria } from './categorize.ts'
 import { txHash } from './match.ts'
@@ -193,6 +194,41 @@ async function reclassificar(supabase: any, userId: string, regras: Regra[]) {
   return n
 }
 
+// Marca como pagas as contas (bills) quitadas por débito no extrato de conta.
+async function conciliarContas(supabase: any, userId: string) {
+  const ate = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10)
+  const { data: bills } = await supabase.from('bills').select('id, title, amount, due_date, payment_method, template_id')
+    .eq('user_id', userId).neq('status', 'paid').lte('due_date', ate)
+  if (!bills?.length) return []
+  // Conta sem valor (ex.: Pix da van, sem documento): usa o valor nominal do modelo.
+  const { data: tpls } = await supabase.from('recurring_templates').select('id, nominal_amount').eq('user_id', userId)
+  const nominal = new Map((tpls || []).map((t: any) => [t.id, t.nominal_amount]))
+  const { data: extratos } = await supabase.from('origens').select('id').eq('user_id', userId).eq('tipo', 'extrato_conta')
+  const ids = (extratos || []).map((o: any) => o.id)
+  if (!ids.length) return []
+  const { data: debitos } = await supabase.from('lancamentos').select('hash, valor, data, descricao')
+    .eq('user_id', userId).eq('kind', 'detalhe').eq('sentido', 'saida').in('origem_id', ids)
+  const { data: usados } = await supabase.from('bills').select('paid_lancamento_hash')
+    .eq('user_id', userId).not('paid_lancamento_hash', 'is', null)
+  const feitas = conciliar(
+    bills.map((b: any) => {
+      const v = b.amount ?? nominal.get(b.template_id) ?? null
+      return { id: b.id, amount: v === null ? null : Number(v), due_date: b.due_date, payment_method: b.payment_method }
+    }),
+    (debitos || []).map((d: any) => ({ ...d, valor: Number(d.valor) })),
+    new Set((usados || []).map((u: any) => u.paid_lancamento_hash)),
+  )
+  const out = []
+  for (const c of feitas) {
+    const { error } = await supabase.from('bills').update({ status: 'paid', paid_lancamento_hash: c.hash })
+      .eq('id', c.billId).neq('status', 'paid')
+    if (error) continue
+    const b = bills.find((x: any) => x.id === c.billId)
+    out.push({ conta: b?.title, valor: c.valor, vencimento: b?.due_date, debito: c.data, descricao: c.descricao })
+  }
+  return out
+}
+
 async function syncUser(supabase: any, userId: string, clientId: string, clientSecret: string) {
   const { data: integ } = await supabase.from('user_integrations').select('google_refresh_token').eq('user_id', userId).maybeSingle()
   if (!integ?.google_refresh_token) return { userId, error: 'sem_gmail_conectado' }
@@ -220,7 +256,8 @@ async function syncUser(supabase: any, userId: string, clientId: string, clientS
   }
   await supabase.from('user_integrations').update({ last_sync_at: new Date().toISOString() }).eq('user_id', userId)
   const reclassificados = await reclassificar(supabase, userId, (regras || []) as Regra[])
-  return { userId, ingested, reclassificados, details }
+  const pagas = await conciliarContas(supabase, userId)
+  return { userId, ingested, reclassificados, pagas, details }
 }
 
 const cors = {
