@@ -2,7 +2,7 @@
 // Este texto é o dump real (message 19f86f2b3c8413a2).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseBradescoFatura, parseCaixaExtrato, parseNubankCsv, parseNubankExtrato, type RawTx } from './parsers.ts'
+import { parseBradescoFatura, parseCaixaExtrato, parseNubankCsv, parseNubankFaturaPdf, parseNubankExtrato, type RawTx } from './parsers.ts'
 
 const REAL_ONE_LINE = 'XXXX.XXXX.XXXX.7011 Aplicativo Bradesco Cartões Data: 21/07/2026 - 20:11 Situação do Extrato: FECHADO CARLOS F M BORGES - AMAZON MASTERCARD PLATINUM Data Histórico Moeda de origem US$ Cotação US$ R$ - SALDO ANTERIOR 485,10 10/06 AMAZONMKTPLC*FREITASEF SA 75,72 08/06 Amazon Kindle Unltd SA 24,90 01/06 DROGARIAS PACHECO SA VI 109,58 01/06 DROGASIL1231 VI 162,97 01/06 ALLE MULTIFRANQUIAS EN VI 21,90 27/05 AMAZONMKTPLC*BAGGIOCOF SA 25,90 26/05 AMAZON BR SA 31,98 26/05 AMAZON BR SA 51,80 25/05 PAGAMENTO RECEBIDO - OBRI -485,10 21/05 Amazon Prime Canais SA 16,90 14/05 AMAZON BR SA 26,10 . Total para CARLOS F M BORGES . . . R$ 547,75 . Total da Fatura em Real . . . R$ 547,75'
 
@@ -62,4 +62,23 @@ test('parseNubankCsv: BR money entre aspas', () => {
   const txs = parseNubankCsv(csv)
   assert.equal(txs.length, 2)
   assert.deepEqual(txs[0], { txDate: '2026-06-14', description: 'Carone Jdpenha', amount: 162.66 })
+})
+
+test('parseCaixaExtrato: "Extrato por período" do app, sem hora', () => {
+  const txt = 'Data Mov. Nr. Doc. Histórico Valor Saldo 01/07/2026 010630 PAG FONE 301,00 D 8.498,38 C 01/07/2026 011711 ENVIO PIX 700,00 D 7.798,38 C 01/07/2026 000000 SALDO DIA 0,00 C 7.798,38 C 15/07/2026 000000 CR DIV RH 10.618,22 C 18.416,60 C'
+  const txs = parseCaixaExtrato(txt)
+  assert.equal(txs.length, 3)
+  assert.deepEqual(txs[0], { txDate: '2026-07-01', valor: -301, ident: '010630', descricao: 'PAG FONE', beneficiario: 'PAG FONE' })
+  assert.equal(txs[2].valor, 10618.22)
+  assert.equal(txs[2].ident, '')
+})
+
+test('parseNubankFaturaPdf: transações, quebra de página, câmbio e pagamento', () => {
+  const txt = 'RESUMO ... TRANSAÇÕES DE 15 DEZ A 15 JAN Fulano R$ 100,00 20 DEZ •••• 5840 Dl*99 Ride R$ 17,50 20 DEZ •••• 5840 Dl*99 Ride R$ 17,50 ' +
+    '7 de 8 FULANO FATURA 22 JAN 2027 EMISSÃO E ENVIO 15 JAN 2027 TRANSAÇÕES DE 15 DEZ A 15 JAN ' +
+    '03 JAN •••• 5840 Openai *Chatgpt BRL 99.90 = USD 19.59 Conversão: USD 1 = R$ 5,29 R$ 103,74 05 JAN Pagamento em 05 JAN −R$ 50,00 10 JAN Estorno −R$ 3,00'
+  const txs = parseNubankFaturaPdf(txt, 2027, 1)
+  assert.equal(txs.length, 3)
+  assert.deepEqual(txs[0], { txDate: '2026-12-20', description: 'Dl*99 Ride', amount: 17.5 })
+  assert.deepEqual(txs[2], { txDate: '2027-01-03', description: 'Openai *Chatgpt BRL 99.90 = USD 19.59', amount: 103.74 })
 })

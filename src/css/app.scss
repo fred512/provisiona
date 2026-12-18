@@ -68,3 +68,14 @@ body,
 .q-layout,
 .q-card,
 .q-field__control { transition: background-color 180ms ease-out, color 180ms ease-out, border-color 180ms ease-out; }
+
+/* Cores fixas por tipo de despesa (paleta categórica validada para daltonismo,
+   claro e escuro). A ordem dos slots é parte da validação: não reordene. */
+:root {
+  --cat-1: #257de0; --cat-2: #f47230; --cat-3: #00b894; --cat-4: #f2a600;
+  --cat-5: #ee7fac; --cat-6: #008a17; --cat-7: #6a4ce2; --cat-8: #ec4647; --cat-9: #8a7f72;
+}
+body.body--dark {
+  --cat-1: #338ced; --cat-2: #e76624; --cat-3: #00a888; --cat-4: #d28e05;
+  --cat-5: #e24d8b; --cat-6: #0aac23; --cat-7: #9887ef; --cat-8: #eb6263; --cat-9: #a89d90;
+}

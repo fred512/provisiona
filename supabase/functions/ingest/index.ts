@@ -1,7 +1,7 @@
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 import { b64urlToBytes, bytesToText, gmail, googleAccessToken, type Parts, pdfText, subjectQuery, walkParts } from './gmail.ts'
 import { boletoFromText } from './boleto.ts'
-import { type ExtratoTx, parseBradescoFatura, parseCaixaExtrato, parseNubankCsv, parseNubankExtrato, type RawTx } from './parsers.ts'
+import { type ExtratoTx, parseBradescoFatura, parseCaixaExtrato, parseNubankCsv, parseNubankExtrato, parseNubankFaturaPdf, type RawTx } from './parsers.ts'
 import { type Regra, resolveCategoria } from './categorize.ts'
 import { txHash } from './match.ts'
 
@@ -59,6 +59,15 @@ async function ingestMessage(
         const mm = c.name.match(/(\d{4})-(\d{2})-\d{2}\.csv$/)
         if (mm) period = `${mm[1]}-${mm[2]}`
       }
+    } else if (o.parser === 'nubank_pdf_cartao') {
+      for (const pdf of acc.pdfs) {
+        const mm = (pdf.name || '').match(/(\d{4})-(\d{2})-\d{2}\.pdf$/)
+        if (!mm) continue
+        const att = await gmail(`messages/${messageId}/attachments/${pdf.attachmentId}`, token)
+        if (!att.data) continue
+        txs = parseNubankFaturaPdf(await pdfText(b64urlToBytes(att.data)), Number(mm[1]), Number(mm[2]))
+        period = `${mm[1]}-${mm[2]}`
+      }
     } else { // bradesco_pdf
       for (const pdf of acc.pdfs) {
         const att = await gmail(`messages/${messageId}/attachments/${pdf.attachmentId}`, token)
@@ -92,8 +101,9 @@ async function ingestMessage(
     const seen = new Set<string>()
     const rows: any[] = []
     for (const t of txs) {
-      const hash = await txHash(userId, o.conta_id || '', t.txDate, t.amount, t.description)
-      if (seen.has(hash)) continue
+      // Mesma compra repetida no mesmo dia (ex.: duas corridas de R$ 17,50) não é duplicata.
+      let hash = await txHash(userId, o.conta_id || '', t.txDate, t.amount, t.description)
+      for (let n = 2; seen.has(hash); n++) hash = await txHash(userId, o.conta_id || '', t.txDate, t.amount, `${t.description} #${n}`)
       seen.add(hash)
       rows.push({
         user_id: userId, origem_id: o.id, conta_id: o.conta_id, pagamento_id: pagamentoId,
@@ -129,7 +139,9 @@ async function ingestMessage(
     const seen = new Set<string>()
     const rows: any[] = []
     for (const t of txs) {
-      const hash = await txHash(userId, o.conta_id || '', t.txDate, t.valor, t.descricao)
+      // Caixa: o nº do documento distingue dois Pix iguais no mesmo dia.
+      const chave = o.parser === 'caixa_extrato' && t.ident ? `${t.descricao} #${t.ident}` : t.descricao
+      const hash = await txHash(userId, o.conta_id || '', t.txDate, t.valor, chave)
       if (seen.has(hash)) continue
       seen.add(hash)
       const saida = t.valor < 0
@@ -192,6 +204,43 @@ const cors = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 }
 
+// ---------- Quem está chamando ----------
+// "service": o cron (pg_cron) ou você, com a chave secreta do projeto.
+// "user": um usuário logado no app, identificado pelo JWT da sessão.
+// Qualquer outra coisa (sem token, chave pública/anon, token inválido) é recusada.
+type Caller = { kind: 'service' } | { kind: 'user'; userId: string }
+
+function bearerToken(req: Request): string {
+  const header = req.headers.get('Authorization') || ''
+  return header.startsWith('Bearer ') ? header.slice(7).trim() : ''
+}
+
+function serviceKeys(): string[] {
+  const keys: unknown[] = [Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')]
+  // Chaves secretas no formato novo (sb_secret_...), quando o projeto as usa.
+  try {
+    const raw = Deno.env.get('SUPABASE_SECRET_KEYS')
+    if (raw) keys.push(...Object.values(JSON.parse(raw)))
+  } catch { /* formato inesperado: ignora */ }
+  return keys.filter((k): k is string => typeof k === 'string' && k.length > 0)
+}
+
+function sameString(a: string, b: string) {
+  if (a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  return diff === 0
+}
+
+async function identifyCaller(req: Request, admin: any): Promise<Caller | null> {
+  const token = bearerToken(req)
+  if (!token) return null
+  if (serviceKeys().some((k) => sameString(k, token))) return { kind: 'service' }
+  const { data, error } = await admin.auth.getUser(token)
+  if (error || !data?.user?.id) return null
+  return { kind: 'user', userId: data.user.id }
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
 
@@ -204,34 +253,42 @@ Deno.serve(async (req) => {
   }
 
   const admin = createClient(supabaseUrl, serviceKey)
-  const authHeader = req.headers.get('Authorization')?.replace('Bearer ', '') || ''
-  let targetUserId: string | null = null
-  if (authHeader && authHeader !== serviceKey) {
-    const { data } = await admin.auth.getUser(authHeader)
-    targetUserId = data?.user?.id || null
-  }
-
   const json = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
 
-  // Diagnóstico: { debug_message_id, user_id } → dumpa o texto extraído do(s)
-  // anexo(s) e o nº de transações que o parser Bradesco acha.
+  // Usuário logado lê só a própria conta; o cron (chave secreta) lê todas.
+  const caller = await identifyCaller(req, admin)
+  if (!caller) return json({ error: 'unauthorized' }, 401)
+
+  // Diagnóstico: { debug_message_id } → dumpa o texto extraído do(s) anexo(s).
+  // Usuário logado: só do próprio Gmail. Chave secreta: informe também user_id.
   let payload: any = {}
   try { payload = await req.json() } catch { /* sem corpo */ }
   if (payload?.debug_message_id) {
-    const { data: integ } = await admin.from('user_integrations').select('google_refresh_token').eq('user_id', payload.user_id).maybeSingle()
+    const messageId = String(payload.debug_message_id)
+    if (!/^[A-Za-z0-9]{8,64}$/.test(messageId)) return json({ error: 'invalid_message_id' }, 400)
+    let userId: string
+    if (caller.kind === 'user') {
+      if (payload.user_id && payload.user_id !== caller.userId) return json({ error: 'forbidden' }, 403)
+      userId = caller.userId
+    } else {
+      if (!payload.user_id) return json({ error: 'user_id_required' }, 400)
+      userId = String(payload.user_id)
+    }
+    const { data: integ } = await admin.from('user_integrations').select('google_refresh_token').eq('user_id', userId).maybeSingle()
+    if (!integ?.google_refresh_token) return json({ error: 'sem_gmail_conectado' }, 404)
     const token = await googleAccessToken(integ.google_refresh_token, clientId, clientSecret)
-    const msg = await gmail(`messages/${payload.debug_message_id}?format=full`, token)
+    const msg = await gmail(`messages/${messageId}?format=full`, token)
     const acc: Parts = { bodies: [], pdfs: [], csvs: [] }
     walkParts(msg.payload, acc)
     const out: any = { pdfs: acc.pdfs.map((p) => p.name), csvs: acc.csvs.map((c) => c.name), dump: [] }
     for (const pdf of acc.pdfs.slice(0, 1)) {
-      const att = await gmail(`messages/${payload.debug_message_id}/attachments/${pdf.attachmentId}`, token)
+      const att = await gmail(`messages/${messageId}/attachments/${pdf.attachmentId}`, token)
       const text = att.data ? await pdfText(b64urlToBytes(att.data)) : ''
       out.dump.push({ name: pdf.name, len: text.length, parsedBradesco: parseBradescoFatura(text, 2026).length, snippet: text.slice(0, 2800) })
     }
     for (const c of acc.csvs.slice(0, 1)) {
-      const att = await gmail(`messages/${payload.debug_message_id}/attachments/${c.attachmentId}`, token)
+      const att = await gmail(`messages/${messageId}/attachments/${c.attachmentId}`, token)
       const text = att.data ? bytesToText(b64urlToBytes(att.data)) : ''
       out.csvDump = { name: c.name, len: text.length, snippet: text.slice(0, 2800) }
     }
@@ -239,7 +296,7 @@ Deno.serve(async (req) => {
   }
 
   try {
-    if (targetUserId) return json(await syncUser(admin, targetUserId, clientId, clientSecret))
+    if (caller.kind === 'user') return json(await syncUser(admin, caller.userId, clientId, clientSecret))
     const { data: rows } = await admin.from('user_integrations').select('user_id')
     const results = []
     for (const r of rows || []) results.push(await syncUser(admin, r.user_id, clientId, clientSecret))

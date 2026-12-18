@@ -81,8 +81,12 @@ export function parseCaixaExtrato(text0: string): ExtratoTx[] {
   const out: ExtratoTx[] = []
   for (const raw of text.split(/\r?\n/)) {
     const l = raw.trim().replace(/\s+/g, ' ')
-    const md = l.match(/^(\d{2})\/(\d{2})\/(\d{4})\s*-?\s*\d{2}:\d{2}:\d{2}\s*\d{0,6}\s*(.*)$/)
+    // Formato com hora (internet banking) ou sem hora ("Extrato por período" do app:
+    // DD/MM/YYYY NrDoc Histórico Valor D/C Saldo C/D).
+    const md = l.match(/^(\d{2})\/(\d{2})\/(\d{4})(?:\s*-?\s*\d{2}:\d{2}:\d{2})?\s*(\d{6})?\s*(.*)$/)
     if (!md) continue
+    const doc = md[4] || ''
+    md[4] = md[5]
     if (/^SALDO (DIA|ANTERIOR)/i.test(md[4])) continue
     const monies = [...md[4].matchAll(money)]
     if (!monies.length) continue
@@ -92,7 +96,7 @@ export function parseCaixaExtrato(text0: string): ExtratoTx[] {
     const desc = md[4].slice(0, md[4].indexOf(full)).replace(CX_DOC, '').replace(/\s+/g, ' ').trim()
     const hist = (desc.match(CX_HIST) || [''])[0]
     const benef = desc.slice(hist.length).trim()
-    out.push({ txDate: `${md[3]}-${md[2]}-${md[1]}`, valor: dc === 'D' ? -Math.abs(valor) : Math.abs(valor), ident: '', descricao: desc, beneficiario: benef })
+    out.push({ txDate: `${md[3]}-${md[2]}-${md[1]}`, valor: dc === 'D' ? -Math.abs(valor) : Math.abs(valor), ident: doc && doc !== '000000' ? doc : '', descricao: desc, beneficiario: benef })
   }
   return out
 }
@@ -133,6 +137,31 @@ export function parseBradescoFatura(text0: string, faturaYear: number): RawTx[] 
     const desc = rest.slice(0, rest.lastIndexOf(valueStr)).replace(/\s+/g, ' ').trim()
     if (/SALDO ANTERIOR|PAGAMENTO RECEBIDO/i.test(desc)) continue
     out.push({ txDate: `${faturaYear}-${mm}-${dd}`, description: desc, amount })
+  }
+  return out
+}
+
+// ---------- Nubank: fatura do cartão em PDF (anexo "Nubank_AAAA-MM-DD.pdf") ----------
+// O unpdf junta tudo numa linha: "15 SET •••• 5840 Dl*99 Ride R$ 17,50 16 SET ...".
+// Lê a partir de "TRANSAÇÕES DE", tira as quebras de página e ignora pagamentos e
+// créditos (valor com sinal "−"). O ano sai do vencimento (dez → jan vira ano anterior).
+const NU_MES: Record<string, number> = { JAN: 1, FEV: 2, MAR: 3, ABR: 4, MAI: 5, JUN: 6, JUL: 7, AGO: 8, SET: 9, OUT: 10, NOV: 11, DEZ: 12 }
+export function parseNubankFaturaPdf(text0: string, dueYear: number, dueMonth: number): RawTx[] {
+  const start = text0.search(/TRANSAÇÕES DE \d{2} [A-Z]{3} A \d{2} [A-Z]{3}/)
+  if (start < 0) return []
+  let text = text0.slice(start).replace(/\s+/g, ' ')
+  text = text.replace(/\d+ de \d+ [^]*?TRANSAÇÕES DE \d{2} [A-Z]{3} A \d{2} [A-Z]{3}/g, ' ')
+  // Compra internacional: "... Conversão: USD 1 = R$ 5,29 R$ 52,95" → tira a cotação.
+  text = text.replace(/Conversão: [^]*?= R\$ \d{1,3}(?:\.\d{3})*,\d{2}/g, ' ')
+  text = text.replace(/^TRANSAÇÕES DE \d{2} [A-Z]{3} A \d{2} [A-Z]{3}/, ' ')
+  const re = /(\d{2}) (JAN|FEV|MAR|ABR|MAI|JUN|JUL|AGO|SET|OUT|NOV|DEZ) (?:•••• \d{4} )?(.+?) (−|-)?R\$ (\d{1,3}(?:\.\d{3})*,\d{2})/g
+  const out: RawTx[] = []
+  for (const m of text.matchAll(re)) {
+    const [, dd, mon, desc, neg, val] = m
+    if (neg || /^Pagamento em\b/i.test(desc)) continue
+    const mes = NU_MES[mon]
+    const ano = mes > dueMonth ? dueYear - 1 : dueYear
+    out.push({ txDate: `${ano}-${String(mes).padStart(2, '0')}-${dd}`, description: desc.trim(), amount: brMoney(val) })
   }
   return out
 }
