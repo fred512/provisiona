@@ -31,11 +31,21 @@ export function useLancamentos() {
     if (i >= 0) lancamentos.value[i] = { ...lancamentos.value[i], categoriaId, categoriaTravada: true }
   }
 
+  // Aplica uma categoria a vários lançamentos sem travar (vale como se a regra tivesse
+  // classificado; a próxima leitura pode reaplicar as regras neles).
+  async function aplicarCategoria(ids, categoriaId) {
+    if (!ids.length) return
+    const { error } = await supabase.from('lancamentos').update({ categoria_id: categoriaId }).in('id', ids)
+    if (error) throw error
+    const set = new Set(ids)
+    lancamentos.value = lancamentos.value.map((l) => (set.has(l.id) ? { ...l, categoriaId } : l))
+  }
+
   async function marcarPago(id) {
     await supabase.from('lancamentos').update({ status: 'pago' }).eq('id', id)
     const i = lancamentos.value.findIndex((l) => l.id === id)
     if (i >= 0) lancamentos.value[i] = { ...lancamentos.value[i], status: 'pago' }
   }
 
-  return { lancamentos, loadLancamentos, reclassificar, marcarPago }
+  return { lancamentos, loadLancamentos, reclassificar, aplicarCategoria, marcarPago }
 }

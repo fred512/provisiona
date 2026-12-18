@@ -84,3 +84,7 @@ body:not(.body--dark) .v2 {
 .v2 .btn.primary { background: var(--acid); color: var(--on-acid); border-color: var(--acid); font-weight: 700; }
 .v2 .empty { color: var(--muted); font-size: 13px; padding: 24px 4px; text-align: center; }
 .v2 input, .v2 select { background: var(--panel); border: 1px solid var(--stroke); border-radius: 10px; padding: 9px 11px; color: var(--text); font-size: 14px; font-family: var(--sans); }
+.v2 .catbtn { width: 100%; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 8px; }
+.v2 .catbtn:hover { background: var(--panel); }
+.v2 .catdet { margin: 2px 0 12px; padding: 4px 10px 8px; background: var(--panel); border: 1px solid var(--stroke); border-radius: 12px; }
+.v2 .catdet .desc select { margin-top: 6px; padding: 5px 8px; font-size: 12px; max-width: 100%; }
