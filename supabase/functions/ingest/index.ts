@@ -1,7 +1,7 @@
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 import { b64urlToBytes, bytesToText, gmail, googleAccessToken, type Parts, pdfText, subjectQuery, walkParts } from './gmail.ts'
 import { boletoFromText } from './boleto.ts'
-import { type ExtratoTx, parseBradescoFatura, parseCaixaExtrato, parseNubankCsv, parseNubankExtrato, parseNubankFaturaPdf, type RawTx } from './parsers.ts'
+import { bradescoTotalFatura, type ExtratoTx, parseBradescoFatura, parseCaixaExtrato, parseNubankCsv, parseNubankExtrato, parseNubankFaturaPdf, type RawTx } from './parsers.ts'
 import { type Regra, resolveCategoria } from './categorize.ts'
 import { txHash } from './match.ts'
 
@@ -80,7 +80,7 @@ async function ingestMessage(
           period = t.map((x) => x.txDate).sort().at(-1)!.slice(0, 7)
         }
         const b = boletoFromText(text)
-        if (b?.dueDate) { fatTotal = b.amount; fatDue = b.dueDate; fatRaw = b.raw; period = period || b.dueDate.slice(0, 7) }
+        if (b?.dueDate) { fatTotal = b.amount ?? bradescoTotalFatura(text); fatDue = b.dueDate; fatRaw = b.raw; period = period || b.dueDate.slice(0, 7) }
       }
     }
     if (!period || !txs.length) return 0

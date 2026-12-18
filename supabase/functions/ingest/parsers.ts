@@ -106,6 +106,13 @@ const MONEY = /-?\d{1,3}(?:\.\d{3})*,\d{2}/g
 const isDate = (l: string) => /^\d{2}\/\d{2}\b/.test(l)
 const isNoise = (l: string) => /^(situa|aplicativo|data\b|xxxx|moeda|origem|us\$|cota)/i.test(l)
 
+// "Total da fatura R$ 885,30" (Fatura mensal do Bradescard). Usado quando a linha
+// digitável do boleto vem sem valor (zeros), como nesse PDF.
+export function bradescoTotalFatura(text: string): number | null {
+  const m = text.match(/Total\s+da\s+fatura\s+R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2})/i)
+  return m ? brMoney(m[1]) : null
+}
+
 export function parseBradescoFatura(text0: string, faturaYear: number): RawTx[] {
   // O unpdf costuma juntar a fatura inteira numa linha só. Corta os totais do
   // fim e insere quebra antes de cada data de transação (DD/MM seguido de
