@@ -29,23 +29,75 @@ function formatDate(iso) {
   return new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${iso}T12:00:00Z`))
 }
 
+// ---------- Quem está chamando ----------
+// "service": o cron (pg_cron) ou você, com a chave secreta do projeto.
+// "user": um usuário logado no app, identificado pelo JWT da sessão.
+// Qualquer outra coisa (sem token, chave pública/anon, token inválido) é recusada.
+type Caller = { kind: 'service' } | { kind: 'user'; userId: string }
+
+function bearerToken(req: Request): string {
+  const header = req.headers.get('Authorization') || ''
+  return header.startsWith('Bearer ') ? header.slice(7).trim() : ''
+}
+
+function serviceKeys(): string[] {
+  const keys: unknown[] = [Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')]
+  // Chaves secretas no formato novo (sb_secret_...), quando o projeto as usa.
+  try {
+    const raw = Deno.env.get('SUPABASE_SECRET_KEYS')
+    if (raw) keys.push(...Object.values(JSON.parse(raw)))
+  } catch { /* formato inesperado: ignora */ }
+  return keys.filter((k): k is string => typeof k === 'string' && k.length > 0)
+}
+
+function sameString(a: string, b: string) {
+  if (a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  return diff === 0
+}
+
+async function identifyCaller(req: Request, admin: any): Promise<Caller | null> {
+  const token = bearerToken(req)
+  if (!token) return null
+  if (serviceKeys().some((k) => sameString(k, token))) return { kind: 'service' }
+  const { data, error } = await admin.auth.getUser(token)
+  if (error || !data?.user?.id) return null
+  return { kind: 'user', userId: data.user.id }
+}
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+
 Deno.serve(async (req) => {
   const supabaseUrl = Deno.env.get('SUPABASE_URL')
   const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
   const resendApiKey = Deno.env.get('RESEND_API_KEY')
   if (!supabaseUrl || !serviceRoleKey || !resendApiKey) {
-    return new Response(JSON.stringify({ error: 'missing_env' }), { status: 500 })
+    return json({ error: 'missing_env' }, 500)
   }
 
   const supabase = createClient(supabaseUrl, serviceRoleKey)
 
-  // Disparo de teste: { test: true, user_id } → envia um e-mail de amostra agora.
+  const caller = await identifyCaller(req, supabase)
+  if (!caller) return json({ error: 'unauthorized' }, 401)
+
+  // Disparo de teste: { test: true } → envia um e-mail de amostra agora.
+  // Usuário logado: só para o próprio e-mail. Chave secreta: informe user_id.
   let payload: any = {}
   try { payload = await req.json() } catch { /* sem corpo */ }
-  if (payload?.test && payload?.user_id) {
-    const { data: userData } = await supabase.auth.admin.getUserById(payload.user_id)
+  if (payload?.test) {
+    let userId: string
+    if (caller.kind === 'user') {
+      if (payload.user_id && payload.user_id !== caller.userId) return json({ error: 'forbidden' }, 403)
+      userId = caller.userId
+    } else {
+      if (!payload.user_id) return json({ error: 'user_id_required' }, 400)
+      userId = String(payload.user_id)
+    }
+    const { data: userData } = await supabase.auth.admin.getUserById(userId)
     const email = userData?.user?.email
-    if (!email) return new Response(JSON.stringify({ error: 'sem_email' }), { status: 400 })
+    if (!email) return json({ error: 'sem_email' }, 400)
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: { Authorization: `Bearer ${resendApiKey}`, 'Content-Type': 'application/json' },
@@ -56,8 +108,11 @@ Deno.serve(async (req) => {
         html: '<div style="font-family:sans-serif;max-width:520px;margin:auto;"><h2 style="color:#17251f;">Teste de lembrete ✅</h2><p>Se você recebeu este e-mail, os lembretes de vencimento estão funcionando. Você será avisado em D−7, D−1, no dia e D+1 de cada boleto em aberto.</p></div>',
       }),
     })
-    return new Response(JSON.stringify({ sent: res.ok, to: email, status: res.status }), { status: res.ok ? 200 : 502, headers: { 'Content-Type': 'application/json' } })
+    return json({ sent: res.ok, to: email, status: res.status }, res.ok ? 200 : 502)
   }
+
+  // A rodada diária (todos os usuários) é só para o cron, com a chave secreta.
+  if (caller.kind !== 'service') return json({ error: 'forbidden' }, 403)
 
   const today = todayIsoInSaoPaulo()
 

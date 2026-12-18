@@ -17,7 +17,7 @@ begin
   select u, v.p, (select id from categorias where user_id = u and nome = v.c), v.o
   from (values
     ('drogaria|drogasil|farm[aá]cia|pacheco|panvel','Saúde',1),
-    ('uber|99 ?ride|posto|shell|ipiranga','Transporte',2),
+    ('\buber|\b99 ?(ride|app|pop|taxi|tecnologia)\b|\bauto ?posto|\bposto\b|\bshell\b|ipiranga|petrobras|br mania|gasolina|etanol|combust[ií]vel|cabify|estacionamento|ped[aá]gio','Transporte',2),
     ('kindle|prime|spotify|netflix|hbo|google one|microsoft|assinatura','Assinaturas',3),
     ('energia|edp|vivo|claro|telefone|iptu|condom','Contas',4),
     ('carone|extrabom|mercad|padaria|restaurante|boteco|ifood|cacau','Alimentação',5),

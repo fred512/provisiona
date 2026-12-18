@@ -157,6 +157,24 @@ async function ingestMessage(
   return 0
 }
 
+// Reaplica as regras de categoria a todos os detalhes que o usuário não travou
+// (reclassificação manual trava). Assim regra nova vale também para o passado.
+// ponytail: um update por linha alterada; agrupar por categoria se o volume crescer.
+async function reclassificar(supabase: any, userId: string, regras: Regra[]) {
+  if (!regras.length) return 0
+  const { data: rows } = await supabase.from('lancamentos')
+    .select('id, descricao, beneficiario, categoria_id')
+    .eq('user_id', userId).eq('kind', 'detalhe').eq('categoria_travada', false)
+  let n = 0
+  for (const r of rows || []) {
+    const nova = resolveCategoria(`${r.descricao || ''} ${r.beneficiario || ''}`, regras)
+    if (!nova || nova === r.categoria_id) continue
+    await supabase.from('lancamentos').update({ categoria_id: nova }).eq('id', r.id)
+    n++
+  }
+  return n
+}
+
 async function syncUser(supabase: any, userId: string, clientId: string, clientSecret: string) {
   const { data: integ } = await supabase.from('user_integrations').select('google_refresh_token').eq('user_id', userId).maybeSingle()
   if (!integ?.google_refresh_token) return { userId, error: 'sem_gmail_conectado' }
@@ -182,14 +200,52 @@ async function syncUser(supabase: any, userId: string, clientId: string, clientS
       ingested += await ingestMessage(supabase, userId, o, (regras || []) as Regra[], m.id, token, details, titular)
     }
   }
+  const reclassificados = await reclassificar(supabase, userId, (regras || []) as Regra[])
   await supabase.from('user_integrations').update({ last_sync_at: new Date().toISOString() }).eq('user_id', userId)
-  return { userId, ingested, details }
+  return { userId, ingested, reclassificados, details }
 }
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
+}
+
+// ---------- Quem está chamando ----------
+// "service": o cron (pg_cron) ou você, com a chave secreta do projeto.
+// "user": um usuário logado no app, identificado pelo JWT da sessão.
+// Qualquer outra coisa (sem token, chave pública/anon, token inválido) é recusada.
+type Caller = { kind: 'service' } | { kind: 'user'; userId: string }
+
+function bearerToken(req: Request): string {
+  const header = req.headers.get('Authorization') || ''
+  return header.startsWith('Bearer ') ? header.slice(7).trim() : ''
+}
+
+function serviceKeys(): string[] {
+  const keys: unknown[] = [Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')]
+  // Chaves secretas no formato novo (sb_secret_...), quando o projeto as usa.
+  try {
+    const raw = Deno.env.get('SUPABASE_SECRET_KEYS')
+    if (raw) keys.push(...Object.values(JSON.parse(raw)))
+  } catch { /* formato inesperado: ignora */ }
+  return keys.filter((k): k is string => typeof k === 'string' && k.length > 0)
+}
+
+function sameString(a: string, b: string) {
+  if (a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  return diff === 0
+}
+
+async function identifyCaller(req: Request, admin: any): Promise<Caller | null> {
+  const token = bearerToken(req)
+  if (!token) return null
+  if (serviceKeys().some((k) => sameString(k, token))) return { kind: 'service' }
+  const { data, error } = await admin.auth.getUser(token)
+  if (error || !data?.user?.id) return null
+  return { kind: 'user', userId: data.user.id }
 }
 
 Deno.serve(async (req) => {
@@ -204,22 +260,23 @@ Deno.serve(async (req) => {
   }
 
   const admin = createClient(supabaseUrl, serviceKey)
-  const authHeader = req.headers.get('Authorization')?.replace('Bearer ', '') || ''
-  let targetUserId: string | null = null
-  if (authHeader && authHeader !== serviceKey) {
-    const { data } = await admin.auth.getUser(authHeader)
-    targetUserId = data?.user?.id || null
-  }
-
   const json = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
+
+  // Usuário logado processa só a própria conta; o cron (chave secreta) processa todos.
+  const caller = await identifyCaller(req, admin)
+  if (!caller) return json({ error: 'unauthorized' }, 401)
 
   // Diagnóstico: { debug_message_id, user_id } → dumpa o texto extraído do(s)
   // anexo(s) e o nº de transações que o parser Bradesco acha.
   let payload: any = {}
   try { payload = await req.json() } catch { /* sem corpo */ }
   if (payload?.debug_message_id) {
+    if (!/^[A-Za-z0-9]{8,64}$/.test(String(payload.debug_message_id))) return json({ error: 'invalid_message_id' }, 400)
+    // Diagnóstico só com a chave secreta: devolve trechos do e-mail.
+    if (caller.kind !== 'service') return json({ error: 'forbidden' }, 403)
     const { data: integ } = await admin.from('user_integrations').select('google_refresh_token').eq('user_id', payload.user_id).maybeSingle()
+    if (!integ?.google_refresh_token) return json({ error: 'sem_gmail_conectado' }, 404)
     const token = await googleAccessToken(integ.google_refresh_token, clientId, clientSecret)
     const msg = await gmail(`messages/${payload.debug_message_id}?format=full`, token)
     const acc: Parts = { bodies: [], pdfs: [], csvs: [] }
@@ -239,7 +296,7 @@ Deno.serve(async (req) => {
   }
 
   try {
-    if (targetUserId) return json(await syncUser(admin, targetUserId, clientId, clientSecret))
+    if (caller.kind === 'user') return json(await syncUser(admin, caller.userId, clientId, clientSecret))
     const { data: rows } = await admin.from('user_integrations').select('user_id')
     const results = []
     for (const r of rows || []) results.push(await syncUser(admin, r.user_id, clientId, clientSecret))
