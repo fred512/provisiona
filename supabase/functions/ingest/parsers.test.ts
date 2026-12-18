@@ -2,7 +2,7 @@
 // Este texto é o dump real (message 19f86f2b3c8413a2).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseBradescoFatura, parseCaixaExtrato, parseNubankCsv, parseNubankFaturaPdf, parseNubankExtrato, type RawTx } from './parsers.ts'
+import { bradescoTotalFatura, parseBradescoFatura, parseCaixaExtrato, parseNubankCsv, parseNubankFaturaPdf, parseNubankExtrato, type RawTx } from './parsers.ts'
 
 const REAL_ONE_LINE = 'XXXX.XXXX.XXXX.7011 Aplicativo Bradesco Cartões Data: 21/07/2026 - 20:11 Situação do Extrato: FECHADO CARLOS F M BORGES - AMAZON MASTERCARD PLATINUM Data Histórico Moeda de origem US$ Cotação US$ R$ - SALDO ANTERIOR 485,10 10/06 AMAZONMKTPLC*FREITASEF SA 75,72 08/06 Amazon Kindle Unltd SA 24,90 01/06 DROGARIAS PACHECO SA VI 109,58 01/06 DROGASIL1231 VI 162,97 01/06 ALLE MULTIFRANQUIAS EN VI 21,90 27/05 AMAZONMKTPLC*BAGGIOCOF SA 25,90 26/05 AMAZON BR SA 31,98 26/05 AMAZON BR SA 51,80 25/05 PAGAMENTO RECEBIDO - OBRI -485,10 21/05 Amazon Prime Canais SA 16,90 14/05 AMAZON BR SA 26,10 . Total para CARLOS F M BORGES . . . R$ 547,75 . Total da Fatura em Real . . . R$ 547,75'
 
@@ -91,4 +91,10 @@ test('parseBradescoFatura: Fatura mensal com total no topo', () => {
   const txs = parseBradescoFatura(FATURA_MENSAL, 2026)
   assert.deepEqual(txs.map((t) => [t.txDate, t.amount]), [['2026-10-13', 40], ['2026-10-20', 25.5], ['2026-11-05', 1084.9]])
   assert.equal(txs[1].description, 'UBER *TRIP SAO PAULO BRA')
+})
+
+test('bradescoTotalFatura: total da Fatura mensal', () => {
+  assert.equal(bradescoTotalFatura(FATURA_MENSAL), 150.4)
+  assert.equal(bradescoTotalFatura('Total da fatura R$ 1.234,56 Vencimento'), 1234.56)
+  assert.equal(bradescoTotalFatura('sem total aqui'), null)
 })
